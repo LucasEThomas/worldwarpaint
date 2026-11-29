@@ -58,3 +58,10 @@ function componentToHex(c) {
     var hex = c.toString(16);
     return hex.length == 1 ? "0" + hex : hex;
 }
+
+// Socket on this page's origin. http pages use ws; https pages (fly.dev) use wss.
+function sameOriginWebSocket(path) {
+    var loc = window.location;
+    var protocol = (loc.protocol === 'https:') ? 'wss:' : 'ws:';
+    return protocol + '//' + loc.host + path;
+}

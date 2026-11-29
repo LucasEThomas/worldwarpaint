@@ -1,7 +1,6 @@
 class gameServer {
     constructor() {
-        var host = window.document.location.host.replace(/:.*/, '');
-        this.ws = new WebSocket('ws://' + host + ':8081');
+        this.ws = new WebSocket(sameOriginWebSocket('/game'));
         this.ws.onopen = (e) => this.initialSync(e);
         this.ws.onmessage = (e) => this.serverMessage(e);
 

@@ -1,9 +1,0 @@
-# Obsolete. App Engine Managed VMs (vm: true) are no longer available.
-# Local play does not use this file. See the repository README.
-runtime: nodejs
-vm: true
-api_version: 1
-
-network:
-  forwarded_ports: ["8181"]
-  instance_tag: "websocket-server"

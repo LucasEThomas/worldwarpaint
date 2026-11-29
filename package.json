@@ -11,9 +11,9 @@
     "game_server"
   ],
   "scripts": {
-    "start": "node scripts/start.js",
-    "start:app": "npm start -w worldwarpaintappserver",
-    "start:game": "npm start -w worldwarpaintgameserver",
-    "test": "npm test -w worldwarpaintappserver && npm test -w worldwarpaintgameserver && node --check scripts/start.js"
+    "start": "node scripts/server.js",
+    "start:app": "node scripts/server.js",
+    "start:game": "node scripts/server.js",
+    "test": "npm test -w worldwarpaintappserver && npm test -w worldwarpaintgameserver && node --check scripts/server.js && node --check scripts/start.js && node --check scripts/playtest.js && bash scripts/test-fly-ci.sh && node scripts/playtest.js"
   }
 }
