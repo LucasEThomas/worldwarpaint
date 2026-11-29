@@ -24,9 +24,13 @@ class GameInputs {
             this.buttons.push(button);
         });
     }
+    pointerWorld() {
+        var pointer = game.input.activePointer;
+        return { x: pointer.worldX, y: pointer.worldY };
+    }
     useAbility(ability) {
+        if (game.matchOver) return;
         if (ability.cost <= game.money.amount) {
-            game.money.amount -= ability.cost; //subtract the immediate cost
             if (ability.usageCallback) { //any action that happens immediately after the ability is selected
                 ability.usageCallback();
             }
@@ -49,12 +53,13 @@ class GameInputs {
         }
     }
     mouseUp() {
+        if (game.matchOver) return;
         if (this.abilityCursor) {
-            //if the ability doesn't have to happen on the player's color, then just do it
+            // The server debits money and rejects illegal placements. The local
+            // check only keeps the cursor from firing a request we know will fail.
             let options = this.abilityCursor.onClickOptions;
             if (options.cost <= game.money.amount) {
                 if (!options.mustColorMatch) {
-                    game.money.amount -= options.cost;
                     options.onClickCallback(this.abilityCursor.isoX, this.abilityCursor.isoY)
                     if (!this.keys.shift.isDown) {
                         this.abilityCursor.destroy();
@@ -63,7 +68,6 @@ class GameInputs {
                 }
                 //else if the ability must happen on the player's color and it has, then do it
                 else if (game.gameBoardLayer.gameBoardGraphics.colorMatch(this.abilityCursor.isoX, this.abilityCursor.isoY, game.player.clr)) {
-                    game.money.amount -= options.cost;
                     options.onClickCallback(this.abilityCursor.isoX, this.abilityCursor.isoY)
                     if (!this.keys.shift.isDown) {
                         this.abilityCursor.destroy();
@@ -100,6 +104,7 @@ class GameInputs {
 
 
     update() {
+        if (game.matchOver) return;
         if (this.keys.up.isDown || this.keys.W.isDown)
             game.camera.y -= this.MAP_SCROLL_SPEED;
         if (this.keys.down.isDown || this.keys.S.isDown)
@@ -117,7 +122,7 @@ class GameInputs {
         }
 
         if (this.abilityCursor) {
-            let point = game.iso.unproject(game.input.activePointer.position);
+            let point = game.iso.unproject(this.pointerWorld());
             let snap = this.abilityCursor.onClickOptions.snap
             this.abilityCursor.isoX = snap + point.x - (point.x % snap);
             this.abilityCursor.isoY = snap + point.y - (point.y % snap);

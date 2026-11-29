@@ -225,9 +225,8 @@
         }
     </script>
     
-    <script src="js/libs/jquery-2.1.4.js"></script>
-    <script src="js/libs/angular.min.js"></script>
     <script src="js/utility.js"></script>
+    <script src="/shared/colors.js"></script>
     <script src="js/libs/webgl-utils.js"></script>
     <script src="js/libs/victor.min.js"></script>
     <script src="js/libs/phaser.js"></script>
@@ -237,9 +236,7 @@
     <script src="js/gameBoardCensus.js"></script>
     <script src="js/layers/gameBoardGraphics.js"></script>
     <script src="js/layers/gameBoardLayer.js"></script>
-    <script src="js/main.js"></script>
     <script src="js/gameServer.js"></script>
-    <script src="js/roomServer.js"></script>
     <script src="js/gameInputs.js"></script>
     <script src="js/parameters/abilities.js"></script>
     <script src="js/money.js"></script>
@@ -249,95 +246,15 @@
     <script src="js/layers/groundEffectsManager.js"></script>
     <script src="js/layers/airEffectsManager.js"></script>
     <script src="js/eventManager.js"></script>
+    <script src="js/lobby.js"></script>
     <script src="js/units/healthBar.js"></script>
     <script src="js/parameters/towerClasses.js"></script>
-    <div ng-app="app" ng-controller="RoomController">
-        <div id="setupContainer">
-            <div id="flexContainer">
-                <div id="roomsContainer">
-                    <h1 class="centeredHeader">select room</h1>
-                    <div ng-repeat="room in rooms" class="teamContainer">
-                        <svg width="50" height="0" ng-attr-height="{{20 + team.players.length * 30}}">
-                            <svg preserveAspectRatio="xMinYMid meet" viewBox="0 0 30 30" width="30" height="100%">
-                                <rect x="0" y="0" rx="4" ry="4" width="30" height="30" style="fill:{{team.clr}};" />
-                            </svg>
-                            <line x1="35" y1="2" x2="50" y2="2" style="stroke:#505050;stroke-width:4" />
-                            <line x1="38" y1="2" x2="38" y2="100%" style="stroke:#505050;stroke-width:6" />
-                            <svg preserveAspectRatio="xMaxYMax meet" viewBox="0 0 50 4" width="100%" height="100%">
-                                <line x1="35" y1="2" x2="50" y2="2" style="stroke:#505050;stroke-width:4" />
-                            </svg>
-                        </svg>
-                        <div class="playersContainer">
-                            <div ng-repeat="player in team.players" class="playerContainer">
-                                <span class="playerName">{{room.name}}</span>
-                                <span class="playerListType">{{room.playerCount}}</span>
-                                <span class="playerReady" ng-style="{{(room.timeToBattle > 60)?styleGreen:styleRed}}">{{(room.timeToBattle)?'ready':'not ready'}}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div id="colorsContainer">
-                    <h1 class="centeredHeader">player options</h1>
-                    <div id="colorsRadiosContainer">
-                        <h2 style="display:inline">player name</h2>
-                        <input ng-model="name" type="text" style="display:inline">
-                       
-                       <div>
-                            <input class="blue" id="radioBlue" type="radio" name="clr" ng-model="clr" value="blue">
-                                <label for="radioBlue"></label>
-                            <input class="teal" id="radioTeal" type="radio" name="clr" ng-model="clr" value="teal">
-                                <label for="radioTeal"></label>
-                            <input class="white" id="radioWhite" type="radio" name="clr" ng-model="clr" value="white">
-                                <label for="radioWhite"></label>
-                            <input class="yellow" id="radioYellow" type="radio" name="clr" ng-model="clr" value="yellow">
-                                <label for="radioYellow"></label>
-                            <input class="orange" id="radioOrange" type="radio" name="clr" ng-model="clr" value="orange">
-                                <label for="radioOrange"></label>
-                            <input class="red" id="radioRed" type="radio" name="clr" ng-model="clr" value="red">
-                                <label for="radioRed"></label>
-                            <input class="magenta" id="radioMagenta" type="radio" name="clr" ng-model="clr" value="magenta">
-                                <label for="radioMagenta"></label>
-                            <input class="violet" id="radioViolet" type="radio" name="clr" ng-model="clr" value="violet">
-                                <label for="radioViolet"></label>
-                        </div>
-                            
-                        <button class="bigButton" type="button" onclick="">READY</button>
-                        <button class="bigButton" type="button" ng-click="sendPlayerData();">SEND DATA</button>
-                        <button class="bigButton" type="button" onclick="startGame('champion');">START GAME</button>
-                    </div>
-                </div>
-
-                <div id="playersContainer">
-                    <h1 class="centeredHeader">teams:{{numberOfTeams}} players:{{numberOfPlayers}}</h1>
-                    <div ng-repeat="team in teams" class="teamContainer">
-                        <svg width="50" height="0" ng-attr-height="{{20 + team.players.length * 30}}">
-                            <svg preserveAspectRatio="xMinYMid meet" viewBox="0 0 30 30" width="30" height="100%">
-                                <rect x="0" y="0" rx="4" ry="4" width="30" height="30" style="fill:{{team.clr}};" />
-                            </svg>
-                            <line x1="35" y1="2" x2="50" y2="2" style="stroke:#505050;stroke-width:4" />
-                            <line x1="38" y1="2" x2="38" y2="100%" style="stroke:#505050;stroke-width:6" />
-                            <svg preserveAspectRatio="xMaxYMax meet" viewBox="0 0 50 4" width="100%" height="100%">
-                                <line x1="35" y1="2" x2="50" y2="2" style="stroke:#505050;stroke-width:4" />
-                            </svg>
-                        </svg>
-                        <div class="playersContainer">
-                            <div ng-repeat="player in team.players" class="playerContainer">
-                                <span class="playerName">{{player.name}}</span>
-                                <span class="playerListType">{{player.type}}</span>
-                                <span class="playerReady" ng-style="{{(player.ready)?styleGreen:styleRed}}">{{(player.ready)?'ready':'not ready'}}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <!-- BETWEEN-MATCHES AD SLOT (unused).
-                 No ad script, pixel, or network request is loaded.
-                 This lobby is the between-matches screen. START GAME removes
-                 #setupContainer for the duration of the match.
-                 Leave #between-matches-ad empty until a creative is placed inside it. -->
-            <aside id="between-matches-ad" data-ad-slot="between-matches"></aside>
-        </div>
-    </div>
+    <input id="nameInput" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name">
+    <!-- BETWEEN-MATCHES AD SLOT (unused).
+         No ad script, pixel, or network request is loaded.
+         Shown on the lobby and on the match-end screen, hidden during play.
+         Leave #between-matches-ad empty until a creative is placed inside it. -->
+    <aside id="between-matches-ad" data-ad-slot="between-matches" hidden></aside>
     <div id="phaser_container"></div>
     <div id="backbuffer" style="display: none;">
         <canvas id="gameboard_canvas" style="border: none;" width="3548" height="2048"></canvas>

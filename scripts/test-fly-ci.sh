@@ -76,6 +76,14 @@ assert_stdout_contains() {
 	fi
 }
 
+assert_stderr_contains() {
+	if ! grep -F -- "$1" "$tmp/stderr" >/dev/null; then
+		echo "stderr missing: $1" >&2
+		cat "$tmp/stderr" >&2
+		exit 1
+	fi
+}
+
 run_deploy() {
 	env \
 		PATH="$tmp:$PATH" \
@@ -92,9 +100,12 @@ run_bootstrap() {
 		PATH="$tmp:$PATH" \
 		FLYCTL_LOG="$log" \
 		FLY_API_TOKEN="${FLY_API_TOKEN:-}" \
+		FLY_APP_NAME="${FLY_APP_NAME:-}" \
 		FLY_ORG="${FLY_ORG:-personal}" \
 		FLYCTL_CREATE_MSG="${FLYCTL_CREATE_MSG:-}" \
 		FLYCTL_CREATE_CODE="${FLYCTL_CREATE_CODE:-0}" \
+		FLYCTL_STATUS_MSG="${FLYCTL_STATUS_MSG:-}" \
+		FLYCTL_STATUS_CODE="${FLYCTL_STATUS_CODE:-0}" \
 		FLYCTL_DEPLOY_CODE="${FLYCTL_DEPLOY_CODE:-0}" \
 		bash "$root/scripts/fly-bootstrap.sh"
 }
@@ -145,15 +156,54 @@ if [ -s "$log" ]; then
 	exit 1
 fi
 
-# Creating an app that already exists continues into deploy.
+# "already exists" is this token's app, so bootstrap deploys.
 reset_log
 FLY_API_TOKEN="test-token"
+FLY_APP_NAME=""
 FLYCTL_CREATE_CODE=1
-FLYCTL_CREATE_MSG="Error: Validation failed: Name has already been taken"
+FLYCTL_CREATE_MSG="Error: app worldwarpaint already exists"
+FLYCTL_STATUS_CODE=1
+FLYCTL_STATUS_MSG='Error: Could not find App "worldwarpaint"'
 assert_exit 0 run_bootstrap
 assert_stdout_contains "already exists"
 assert_log_contains "apps create worldwarpaint --org personal"
+assert_log_excludes "status --app worldwarpaint"
 assert_log_contains "deploy --remote-only --ha=false"
+
+# A taken name continues only when status shows the app is ours.
+reset_log
+FLYCTL_CREATE_CODE=1
+FLYCTL_CREATE_MSG="Error: Validation failed: Name has already been taken"
+FLYCTL_STATUS_CODE=0
+FLYCTL_STATUS_MSG="running"
+assert_exit 0 run_bootstrap
+assert_stdout_contains "already exists"
+assert_log_contains "status --app worldwarpaint"
+assert_log_contains "deploy --remote-only --ha=false"
+
+# A globally taken name that status cannot see fails, and does not deploy.
+reset_log
+FLYCTL_CREATE_CODE=1
+FLYCTL_CREATE_MSG="Error: name not available"
+FLYCTL_STATUS_CODE=1
+FLYCTL_STATUS_MSG='Error: Could not find App "worldwarpaint"'
+assert_exit 1 run_bootstrap
+assert_stderr_contains "FLY_APP_NAME"
+assert_log_contains "status --app worldwarpaint"
+assert_log_excludes "deploy --remote-only --ha=false"
+
+# FLY_APP_NAME is the name status checks.
+reset_log
+FLY_APP_NAME="paint-dfw"
+FLYCTL_CREATE_CODE=1
+FLYCTL_CREATE_MSG="Error: Validation failed: Name has already been taken"
+FLYCTL_STATUS_CODE=1
+FLYCTL_STATUS_MSG='Error: Could not find App "paint-dfw"'
+assert_exit 1 run_bootstrap
+assert_log_contains "apps create paint-dfw --org personal"
+assert_log_contains "status --app paint-dfw"
+assert_log_excludes "deploy --remote-only --ha=false"
+FLY_APP_NAME=""
 
 # A fresh create also deploys.
 reset_log

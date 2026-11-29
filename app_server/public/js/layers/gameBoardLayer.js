@@ -1,6 +1,13 @@
 class GameBoardLayer {
     constructor(game) {
-        var canvas = $('#gameboard_canvas')[0];
+        var previous = document.getElementById('gameboard_canvas');
+        var canvas = document.createElement('canvas');
+        canvas.id = 'gameboard_canvas';
+        canvas.width = 3548;
+        canvas.height = 2048;
+        canvas.style.border = 'none';
+        if (previous && previous.parentNode) previous.parentNode.replaceChild(canvas, previous);
+        else document.getElementById('backbuffer').appendChild(canvas);
         this.gameBoardGraphics = new GameBoardGraphics(canvas);
         this.gameBoardCensus = new GameBoardCensus(this.gameBoardGraphics.gl, this.gameBoardGraphics.texDest2);
         canvas = document.getElementById('gameboard_canvas');

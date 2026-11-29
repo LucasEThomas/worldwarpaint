@@ -6,9 +6,31 @@
 
 html,
 body {
-    font-family: 'Play', sans-serif;
-/*    overflow: hidden;*/
+    font-family: 'Play', Arial, sans-serif;
+    overflow: hidden;
     margin: 0;
+    background: #14202b;
+    height: 100%;
+}
+
+#phaser_container {
+    width: 100%;
+    height: 100%;
+}
+
+#nameInput {
+    display: none;
+    position: fixed;
+    z-index: 5;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 6px 10px;
+    border: 2px solid #f2d48a;
+    border-radius: 2px;
+    background: #0e1520;
+    color: #f4f7fb;
+    font: 18px Arial, sans-serif;
+    outline: none;
 }
 
 .bigButton {
@@ -228,13 +250,21 @@ input[type=radio]:checked + label:before {
  * Between-matches ad slot. Unused on purpose: the element stays in the lobby
  * so a later creative has a place to land, and it stays invisible while empty.
  */
+/*
+ * Between-matches ad slot. Unused on purpose: it is in the page on the lobby
+ * and the match-end screen, and it stays invisible while empty.
+ */
 #between-matches-ad[data-ad-slot="between-matches"]:empty {
     display: none;
 }
 
 #between-matches-ad {
+    position: fixed;
+    z-index: 6;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
     box-sizing: border-box;
-    width: 100%;
+    width: min(728px, calc(100% - 32px));
     min-height: 90px;
-    margin: 24px auto;
 }

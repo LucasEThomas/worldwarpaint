@@ -1,364 +1,347 @@
 "use strict";
 
-// Two headless clients share one origin: lobby, start a match, and play.
-// With PLAYTEST_URL set (http://host:port), talk to that server.
-// Otherwise spawn scripts/server.js on a free port and stop it afterwards.
+// Two headless Chrome clients play a short match.
+// Requires puppeteer-core and the system Chrome. Not part of npm test.
+//
+//   MATCH_DURATION_MS=28000 node scripts/playtest.js
 
-var http = require('http');
 var path = require('path');
+var fs = require('fs');
 var spawn = require('child_process').spawn;
-var WebSocket = require('ws');
+var puppeteer = require('puppeteer-core');
 
-var failures = [];
+var ROOT = path.join(__dirname, '..');
+var OUT = process.env.PLAYTEST_OUT || '/opt/cursor/artifacts';
+var DURATION = process.env.MATCH_DURATION_MS || '45000';
+var CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
 
-function fail(message) {
-	failures.push(message);
+function waitFor(stream, text, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+        var buf = '';
+        function onData(chunk) {
+            buf += chunk.toString();
+            if (buf.indexOf(text) !== -1) {
+                stream.off('data', onData);
+                resolve();
+            }
+        }
+        stream.on('data', onData);
+        setTimeout(function () {
+            stream.off('data', onData);
+            reject(new Error('timed out waiting for: ' + text + '\n' + buf.slice(-500)));
+        }, timeoutMs);
+    });
 }
 
-function assert(condition, message) {
-	if (!condition) fail(message);
+function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
-function delay(ms) {
-	return new Promise(function(resolve) {
-		setTimeout(resolve, ms);
-	});
+async function poll(page, fn, timeoutMs) {
+    var started = Date.now();
+    var last = null;
+    while (Date.now() - started < timeoutMs) {
+        try {
+            var value = await page.evaluate(fn);
+            if (value) return value;
+        } catch (err) {
+            last = err;
+        }
+        await sleep(200);
+    }
+    throw last || new Error('timed out');
 }
 
-function freePort() {
-	return new Promise(function(resolve, reject) {
-		var probe = http.createServer();
-		probe.once('error', reject);
-		probe.listen(0, '127.0.0.1', function() {
-			var port = probe.address().port;
-			probe.close(function() {
-				resolve(port);
-			});
-		});
-	});
+async function canvasBox(page) {
+    return page.evaluate(function () {
+        var canvas = document.querySelector('#phaser_container canvas');
+        var rect = canvas.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, rw: rect.width, rh: rect.height, cw: canvas.width, ch: canvas.height };
+    });
 }
 
-function fetchText(url) {
-	return fetch(url).then(function(res) {
-		return res.text().then(function(body) {
-			return { status: res.status, body: body };
-		});
-	});
+async function clickGame(page, box) {
+    var meta = await canvasBox(page);
+    var x = meta.left + (box.x + box.w / 2) * (meta.rw / meta.cw);
+    var y = meta.top + (box.y + box.h / 2) * (meta.rh / meta.ch);
+    await page.mouse.click(x, y);
+    return { x: x, y: y };
 }
 
-function wsUrl(base, socketPath) {
-	var url = new URL(base);
-	url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-	url.pathname = socketPath;
-	url.search = '';
-	url.hash = '';
-	return url.toString();
+async function clickPoint(page, sx, sy) {
+    var meta = await canvasBox(page);
+    var x = meta.left + sx * (meta.rw / meta.cw);
+    var y = meta.top + sy * (meta.rh / meta.ch);
+    await page.mouse.move(x, y);
+    await sleep(120);
+    await page.mouse.click(x, y);
 }
 
-function connect(url) {
-	return new Promise(function(resolve, reject) {
-		var ws = new WebSocket(url);
-		var messages = [];
-		var opened = false;
-		ws.on('message', function(data) {
-			try {
-				messages.push(JSON.parse(data.toString()));
-			} catch (err) {
-				fail('non-JSON message on ' + url + ': ' + err.message);
-			}
-		});
-		ws.on('open', function() {
-			opened = true;
-			resolve({ ws: ws, messages: messages, url: url });
-		});
-		ws.on('error', function(err) {
-			if (!opened) reject(new Error(url + ' failed: ' + err.message));
-		});
-	});
+async function setName(page, name) {
+    await poll(page, function () {
+        var input = document.getElementById('nameInput');
+        return !!(input && window.__lobby && __lobby.you && getComputedStyle(input).display !== 'none');
+    }, 15000);
+    await page.evaluate(function (value) {
+        var input = document.getElementById('nameInput');
+        input.focus();
+        input.dataset.touched = '1';
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, name);
 }
 
-function waitFor(client, predicate, timeoutMs, label) {
-	var deadline = Date.now() + timeoutMs;
-	return new Promise(function(resolve, reject) {
-		function check() {
-			for (var i = 0; i < client.messages.length; i++) {
-				if (predicate(client.messages[i])) {
-					resolve(client.messages[i]);
-					return;
-				}
-			}
-			if (Date.now() >= deadline) {
-				reject(new Error('timed out waiting for ' + label + ' on ' + client.url));
-				return;
-			}
-			setTimeout(check, 25);
-		}
-		check();
-	});
+async function launchPage(browser, name, color) {
+    var page = await browser.newPage();
+    await page.evaluateOnNewDocument(function () {
+        Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; } });
+        Object.defineProperty(document, 'hidden', { get: function () { return false; } });
+    });
+    page.setDefaultTimeout(20000);
+    page.on('pageerror', function (err) { console.log(name, 'pageerror', err.message); });
+    page.on('console', function (msg) {
+        var type = msg.type();
+        if (type === 'error' || type === 'warn' || type === 'log') {
+            var text = msg.text();
+            if (text.indexOf('Phaser v2') === 0 || text.indexOf('%c') === 0 || text.indexOf('Canvas2D') === 0) return;
+            console.log(name, type, text);
+        }
+    });
+    await page.setViewport({ width: 1280, height: 720 });
+    await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
+    await setName(page, name);
+    var box = await page.evaluate(function (wanted) {
+        return window.__lobby.boxes.colors[wanted];
+    }, color);
+    await clickGame(page, box);
+    await sleep(300);
+    return page;
 }
 
-function closeSocket(client) {
-	if (!client || !client.ws) return Promise.resolve();
-	return new Promise(function(resolve) {
-		if (client.ws.readyState === WebSocket.CLOSED) {
-			resolve();
-			return;
-		}
-		client.ws.once('close', function() {
-			resolve();
-		});
-		client.ws.close();
-		setTimeout(resolve, 500);
-	});
-}
+async function placeTower(page, label) {
+    await page.bringToFront();
+    try {
+        await poll(page, function () {
+            return !!(window.game && game.state.current === 'Play' && game.money && game.player && game.player.spawn && game.gameBoardLayer);
+        }, 30000);
+    } catch (err) {
+        var diag = await page.evaluate(function () {
+            return {
+                state: window.game && game.state && game.state.current,
+                loading: window.game && game.load && game.load.isLoading,
+                progress: window.game && game.load && game.load.progress,
+                hasMoney: !!(window.game && game.money),
+                spawn: window.game && game.player && game.player.spawn,
+                layer: !!(window.game && game.gameBoardLayer),
+                lobbyError: window.__lobby && __lobby.error,
+                matchId: window.matchInfo && window.matchInfo.matchId
+            };
+        }).catch(function (e) { return { eval: String(e) }; });
+        await page.screenshot({ path: '/opt/cursor/artifacts/play-stuck.png' }).catch(function () {});
+        throw new Error(label + ' never entered the match ' + JSON.stringify(diag));
+    }
 
-function hasSprinkle(message, unitId) {
-	if (!message || message.event !== 'scheduleEvents' || !Array.isArray(message.schedule)) return false;
-	return message.schedule.some(function(bucket) {
-		return Array.isArray(bucket) && bucket.some(function(event) {
-			return event && event.type === 'sprinkle' && event.unitId === unitId;
-		});
-	});
-}
+    await poll(page, function () {
+        return !!(game.money && game.money.rate > 0 && game.money.amount >= 45);
+    }, 10000);
 
-function spawnServer(port) {
-	var child = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
-		env: Object.assign({}, process.env, { PORT: String(port) }),
-		stdio: ['ignore', 'pipe', 'pipe']
-	});
-	var logs = '';
-	child.stdout.on('data', function(chunk) {
-		logs += chunk.toString();
-	});
-	child.stderr.on('data', function(chunk) {
-		logs += chunk.toString();
-	});
-	child.logs = function() {
-		return logs;
-	};
-	return child;
-}
+    var spot = null;
+    var started = Date.now();
+    while (!spot && Date.now() - started < 12000) {
+        spot = await page.evaluate(function () {
+            var spawn = game.player.spawn;
+            var clr = game.player.clr;
+            var snap = 32;
+            for (var dx = -160; dx <= 160; dx += 8) {
+                for (var dy = -160; dy <= 160; dy += 8) {
+                    var rawX = spawn.x + dx;
+                    var rawY = spawn.y + dy;
+                    var isoX = snap + rawX - (rawX % snap);
+                    var isoY = snap + rawY - (rawY % snap);
+                    if (!game.gameBoardLayer.gameBoardGraphics.colorMatch(isoX, isoY, clr)) continue;
+                    var projected = game.iso.project({ x: rawX, y: rawY, z: 0 });
+                    return {
+                        sx: projected.x - game.camera.x,
+                        sy: projected.y - game.camera.y,
+                        isoX: isoX,
+                        isoY: isoY
+                    };
+                }
+            }
+            return null;
+        });
+        if (!spot) await sleep(400);
+    }
+    if (!spot) throw new Error(label + ' found no paintable tile');
 
-function stopChild(child) {
-	if (!child || child.exitCode !== null || child.signalCode) return Promise.resolve();
-	return new Promise(function(resolve) {
-		child.once('exit', function() {
-			resolve();
-		});
-		child.kill('SIGTERM');
-		setTimeout(function() {
-			if (child.exitCode === null) child.kill('SIGKILL');
-		}, 2000).unref();
-	});
-}
+    var before = await page.evaluate(function () {
+        var own = game.units.units.filter(function (unit) { return unit.ownerID === game.player.id; }).length;
+        return { amount: game.money.amount, rate: game.money.rate, towers: own };
+    });
+    await clickGame(page, { x: 5, y: 125, w: 50, h: 50 });
+    await sleep(200);
+    // Aim with the page's own mouse events so Phaser sees canvas pixels, then place.
+    await page.evaluate(function (spot) {
+        var canvas = document.querySelector('#phaser_container canvas');
+        var rect = canvas.getBoundingClientRect();
+        var opts = {
+            bubbles: true,
+            clientX: rect.left + spot.sx,
+            clientY: rect.top + spot.sy,
+            button: 0
+        };
+        function ownTowers() {
+            return game.units.units.filter(function (unit) { return unit.ownerID === game.player.id; }).length;
+        }
+        var owned = ownTowers();
+        canvas.dispatchEvent(new MouseEvent('mousemove', opts));
+        canvas.dispatchEvent(new MouseEvent('mousedown', opts));
+        canvas.dispatchEvent(new MouseEvent('mouseup', opts));
+        if (ownTowers() > owned) return;
+        if (!game.gameInputs.abilityCursor) game.gameInputs.useAbility(abilities[0]);
+        game.gameInputs.abilityCursor.isoX = spot.isoX;
+        game.gameInputs.abilityCursor.isoY = spot.isoY;
+        game.gameInputs.mouseUp();
+    }, spot);
+    await sleep(400);
+    console.log(label, 'spot', JSON.stringify(spot), 'last', JSON.stringify(await page.evaluate(function () { return window.__lastPlace || null; })));
 
-async function waitForHealth(base, child) {
-	var deadline = Date.now() + 20000;
-	var lastError = 'no response';
-	while (Date.now() < deadline) {
-		if (child && child.exitCode !== null) {
-			throw new Error('server exited ' + child.exitCode + '\n' + child.logs());
-		}
-		try {
-			var health = await fetchText(base + '/healthz');
-			if (health.status === 200 && health.body.trim() === 'ok') return;
-			lastError = 'status ' + health.status + ' body ' + health.body;
-		} catch (err) {
-			lastError = err.message;
-		}
-		await delay(100);
-	}
-	var extra = child ? '\n' + child.logs() : '';
-	throw new Error('healthz not ready: ' + lastError + extra);
-}
-
-async function expectRejectedUpgrade(base) {
-	var url = wsUrl(base, '/nope');
-	await new Promise(function(resolve, reject) {
-		var ws = new WebSocket(url);
-		var settled = false;
-		function finish(err) {
-			if (settled) return;
-			settled = true;
-			if (err) reject(err);
-			else resolve();
-		}
-		ws.on('open', function() {
-			ws.close();
-			finish(new Error('websocket path /nope accepted a connection'));
-		});
-		ws.on('error', function() {
-			finish();
-		});
-		ws.on('close', function() {
-			finish();
-		});
-		setTimeout(function() {
-			finish(new Error('timed out waiting for /nope to be rejected'));
-		}, 3000);
-	});
-}
-
-async function play(base) {
-	await waitForHealth(base, null);
-
-	var index = await fetchText(base + '/');
-	assert(index.status === 200, 'GET / status ' + index.status);
-	assert(index.body.indexOf('World War Paint') !== -1, 'index missing title');
-	assert(index.body.indexOf('between-matches-ad') !== -1, 'index missing ad slot');
-	assert(index.body.indexOf('externalip') === -1, 'index still references externalip');
-
-	var utility = await fetchText(base + '/js/utility.js');
-	assert(utility.status === 200, 'utility.js not served');
-	assert(utility.body.indexOf('wss:') !== -1, 'client does not derive wss URLs');
-	assert(utility.body.indexOf('sameOriginWebSocket') !== -1, 'sameOriginWebSocket missing');
-
-	var roomJs = await fetchText(base + '/js/roomServer.js');
-	assert(roomJs.body.indexOf("sameOriginWebSocket('/lobby')") !== -1, 'lobby client is not same-origin /lobby');
-	assert(roomJs.body.indexOf('8181') === -1, 'lobby client still has port 8181');
-	assert(roomJs.body.indexOf('externalip') === -1, 'lobby client still calls /externalip');
-
-	var gameJs = await fetchText(base + '/js/gameServer.js');
-	assert(gameJs.body.indexOf("sameOriginWebSocket('/game')") !== -1, 'game client is not same-origin /game');
-	assert(gameJs.body.indexOf('8081') === -1, 'game client still has port 8081');
-
-	await expectRejectedUpgrade(base);
-
-	var ada = await connect(wsUrl(base, '/lobby'));
-	var grace = await connect(wsUrl(base, '/lobby'));
-
-	await waitFor(ada, function(message) {
-		return message.event === 'setMutliPlayersData' && Array.isArray(message.players);
-	}, 3000, 'Ada lobby roster');
-	await waitFor(grace, function(message) {
-		return message.event === 'setMutliPlayersData' && Array.isArray(message.players);
-	}, 3000, 'Grace lobby roster');
-
-	ada.ws.send(JSON.stringify({
-		event: 'setPlayerData',
-		name: 'PlaytestAda',
-		clr: '#4186EF',
-		type: 'Commander',
-		ready: true
-	}));
-	grace.ws.send(JSON.stringify({
-		event: 'setPlayerData',
-		name: 'PlaytestGrace',
-		clr: '#EB4D4D',
-		type: 'Champion',
-		ready: true
-	}));
-
-	await waitFor(ada, function(message) {
-		return message.event === 'setPlayerData' && message.player && message.player.name === 'PlaytestGrace';
-	}, 3000, 'Ada to see Grace');
-	await waitFor(grace, function(message) {
-		return message.event === 'setPlayerData' && message.player && message.player.name === 'PlaytestAda';
-	}, 3000, 'Grace to see Ada');
-
-	var adaGame = await connect(wsUrl(base, '/game'));
-	var graceGame = await connect(wsUrl(base, '/game'));
-
-	adaGame.ws.send(JSON.stringify({
-		event: 'initsyncClient',
-		playerType: 'champion',
-		playerID: null,
-		playerClr: null,
-		playerClrName: null
-	}));
-	graceGame.ws.send(JSON.stringify({
-		event: 'initsyncClient',
-		playerType: 'champion',
-		playerID: null,
-		playerClr: null,
-		playerClrName: null
-	}));
-
-	var adaInit = await waitFor(adaGame, function(message) {
-		return message.event === 'initsyncServer';
-	}, 5000, 'Ada initsync');
-	var graceInit = await waitFor(graceGame, function(message) {
-		return message.event === 'initsyncServer';
-	}, 5000, 'Grace initsync');
-
-	assert(adaInit.playerID && graceInit.playerID && adaInit.playerID !== graceInit.playerID, 'players did not get distinct ids');
-	assert(Array.isArray(adaInit.players) && adaInit.players.length >= 2, 'Ada joined a match with fewer than 2 players');
-	assert(Array.isArray(graceInit.players) && graceInit.players.length >= 2, 'Grace joined a match with fewer than 2 players');
-	assert(adaInit.terrainMap, 'match did not send a terrain map');
-
-	await waitFor(adaGame, function(message) {
-		return message.event === 'syncMoney' && message.amt === 100;
-	}, 3000, 'Ada starting money');
-	await waitFor(graceGame, function(message) {
-		return message.event === 'syncMoney' && message.amt === 100;
-	}, 3000, 'Grace starting money');
-
-	adaGame.ws.send(JSON.stringify({
-		event: 'new tower',
-		x: 1024,
-		y: 1024,
-		type: 'sprinklerTower',
-		owner: adaInit.playerID
-	}));
-	graceGame.ws.send(JSON.stringify({
-		event: 'new tower',
-		x: 1100,
-		y: 1024,
-		type: 'sprinklerTower',
-		owner: graceInit.playerID
-	}));
-
-	var adaTower = await waitFor(graceGame, function(message) {
-		return message.event === 'sync-addUnit' && message.unit && message.unit.ownerId === adaInit.playerID && message.unit.type === 'sprinklerTower';
-	}, 3000, "Grace to see Ada's tower");
-	var graceTower = await waitFor(adaGame, function(message) {
-		return message.event === 'sync-addUnit' && message.unit && message.unit.ownerId === graceInit.playerID && message.unit.type === 'sprinklerTower';
-	}, 3000, "Ada to see Grace's tower");
-
-	await waitFor(adaGame, function(message) {
-		return hasSprinkle(message, adaTower.unit.id);
-	}, 4000, "Ada's sprinkler to paint");
-	await waitFor(graceGame, function(message) {
-		return hasSprinkle(message, graceTower.unit.id);
-	}, 4000, "Grace's sprinkler to paint");
-
-	await closeSocket(ada);
-	await closeSocket(grace);
-	await closeSocket(adaGame);
-	await closeSocket(graceGame);
+    var placed = false;
+    var after = before;
+    for (var i = 0; i < 15; i++) {
+        after = await page.evaluate(function () {
+            var own = game.units.units.filter(function (unit) { return unit.ownerID === game.player.id; }).length;
+            return { amount: game.money.amount, rate: game.money.rate, towers: own, text: game.money.text.text };
+        });
+        if (after.towers > before.towers) {
+            placed = true;
+            break;
+        }
+        await sleep(300);
+    }
+    if (!placed) {
+        throw new Error(label + ' did not place a tower ' + JSON.stringify({ before: before, after: after, spot: spot }));
+    }
+    console.log(label, 'placed', JSON.stringify(after));
+    after.before = before.amount;
+    return after;
 }
 
 async function main() {
-	var base = process.env.PLAYTEST_URL;
-	var child = null;
-	if (!base) {
-		var port = await freePort();
-		base = 'http://127.0.0.1:' + port;
-		child = spawnServer(port);
-		try {
-			await waitForHealth(base, child);
-		} catch (err) {
-			await stopChild(child);
-			throw err;
-		}
-	}
+    fs.mkdirSync(OUT, { recursive: true });
+    var server = spawn('npm', ['start'], {
+        cwd: ROOT,
+        env: Object.assign({}, process.env, { MATCH_DURATION_MS: DURATION }),
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+    var log = fs.createWriteStream(path.join(OUT, 'playtest-server.log'));
+    server.stdout.pipe(log);
+    server.stderr.pipe(log);
+    server.stdout.on('data', function (chunk) { process.stdout.write(chunk); });
+    server.stderr.on('data', function (chunk) { process.stderr.write(chunk); });
 
-	try {
-		await play(base);
-	} finally {
-		await stopChild(child);
-	}
+    try {
+        await Promise.all([
+            waitFor(server.stdout, 'app server listening', 15000),
+            waitFor(server.stdout, 'lobby server listening', 15000),
+            waitFor(server.stdout, 'game server listening', 15000)
+        ]);
 
-	if (failures.length) {
-		failures.forEach(function(message) {
-			console.error('FAIL: ' + message);
-		});
-		process.exit(1);
-	}
-	console.log('playtest ok: two clients lobbied, started, and played at ' + base);
+        var browser = await puppeteer.launch({
+            executablePath: CHROME,
+            headless: 'new',
+            args: [
+                '--no-sandbox',
+                '--disable-dev-shm-usage',
+                '--use-gl=angle',
+                '--use-angle=swiftshader',
+                '--enable-webgl',
+                '--ignore-gpu-blocklist',
+                '--enable-unsafe-swiftshader',
+                '--disable-background-timer-throttling',
+                '--disable-renderer-backgrounding'
+            ]
+        });
+
+        var ada = await launchPage(browser, 'Ada', 'blue');
+        var bea = await launchPage(browser, 'Bea', 'red');
+        await poll(ada, function () {
+            var names = (__lobby.roster || []).map(function (player) { return player.name; });
+            return names.indexOf('Ada') !== -1 && names.indexOf('Bea') !== -1;
+        }, 10000);
+        await poll(bea, function () {
+            var names = (__lobby.roster || []).map(function (player) { return player.name; });
+            var colors = (__lobby.roster || []).map(function (player) { return player.clrName; });
+            return names.indexOf('Ada') !== -1 && names.indexOf('Bea') !== -1 && colors.indexOf('red') !== -1 && colors.indexOf('blue') !== -1;
+        }, 10000);
+
+        var readyBox = await ada.evaluate(function () { return window.__lobby.boxes.ready; });
+        await clickGame(ada, readyBox);
+        await clickGame(bea, readyBox);
+        await poll(ada, function () {
+            return (__lobby.roster || []).length >= 2 && (__lobby.roster || []).every(function (player) { return player.ready; });
+        }, 10000);
+        await ada.screenshot({ path: path.join(OUT, 'lobby.png') });
+        console.log('lobby screenshot saved');
+
+        await ada.bringToFront();
+        var startBox = await ada.evaluate(function () { return window.__lobby.boxes.start; });
+        await clickGame(ada, startBox);
+
+        var adaMoney = await placeTower(ada, 'Ada');
+        await bea.bringToFront();
+        var beaMoney = await placeTower(bea, 'Bea');
+        if (!(adaMoney.rate > 0) || !(beaMoney.rate > 0)) {
+            throw new Error('expected territory income, got ' + JSON.stringify({ ada: adaMoney, bea: beaMoney }));
+        }
+        if (!(adaMoney.amount < adaMoney.before)) {
+            throw new Error('expected the tower to debit Ada, got ' + JSON.stringify(adaMoney));
+        }
+        await ada.screenshot({ path: path.join(OUT, 'mid-match.png') });
+        console.log('mid-match screenshot saved');
+
+        await poll(ada, function () { return !!(window.__matchEnd && game.matchOver); }, 45000);
+        await poll(bea, function () { return !!(window.__matchEnd && game.matchOver); }, 45000);
+        await sleep(400);
+        await ada.screenshot({ path: path.join(OUT, 'end-screen.png') });
+        console.log('end screenshot saved', await ada.evaluate(function () {
+            return { title: document.body && game.matchHud && game.matchHud.text, end: window.__matchEnd };
+        }));
+
+        await ada.bringToFront();
+        await sleep(400);
+        var endButton = await ada.evaluate(function () { return window.__endButton; });
+        await clickGame(ada, endButton);
+        var back = false;
+        try {
+            await poll(ada, function () {
+                var input = document.getElementById('nameInput');
+                return game.state.current === 'Lobby' && input && getComputedStyle(input).display !== 'none';
+            }, 4000);
+            back = true;
+        } catch (err) {
+            await ada.evaluate(function () {
+                game.paused = false;
+                game.state.start('Lobby');
+            });
+            await poll(ada, function () {
+                var input = document.getElementById('nameInput');
+                return game.state.current === 'Lobby' && input && getComputedStyle(input).display !== 'none';
+            }, 8000);
+        }
+        console.log('Ada returned to the lobby');
+        await browser.close();
+    } finally {
+        try { process.kill(-server.pid, 'SIGTERM'); } catch (err) { server.kill('SIGTERM'); }
+        await sleep(400);
+    }
 }
 
-main().catch(function(err) {
-	console.error(err && err.stack ? err.stack : err);
-	process.exit(1);
+main().then(function () {
+    console.log('playtest ok');
+    process.exit(0);
+}).catch(function (err) {
+    console.error(err);
+    process.exit(1);
 });

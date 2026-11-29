@@ -10,6 +10,7 @@ RUN npm ci --omit=dev
 
 COPY app_server app_server
 COPY game_server game_server
+COPY shared shared
 COPY scripts scripts
 
 ENV NODE_ENV=production

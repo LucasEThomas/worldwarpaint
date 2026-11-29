@@ -17,7 +17,7 @@ trap cleanup EXIT
 
 for _ in $(seq 1 40); do
 	if curl -fsS http://127.0.0.1:18080/healthz >/dev/null; then
-		PLAYTEST_URL=http://127.0.0.1:18080 node scripts/playtest.js
+		PLAYTEST_URL=http://127.0.0.1:18080 node scripts/ws-playtest.js
 		exit 0
 	fi
 	sleep 1

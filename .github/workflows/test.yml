@@ -1,14 +1,28 @@
-name: CI
+name: test
 
 on:
   push:
-    branches:
-      - master
   pull_request:
 
 jobs:
   test:
-    name: Test
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  image:
+    name: Image
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,16 +30,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install
-        run: npm ci
-      - name: Test
-        run: npm test
+      - run: npm ci
       - name: Image serves one origin
         run: bash scripts/ci-docker-playtest.sh
 
   deploy:
     name: Deploy
-    needs: test
+    needs: [test, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     concurrency:

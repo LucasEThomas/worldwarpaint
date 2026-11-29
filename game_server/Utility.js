@@ -45,7 +45,9 @@ Math.generateUUID = function() {
 Math.TWOPI = Math.PI*2;
 
 Math.calcDistance = function(x1, y1, x2, y2){
-    return Math.sqrt((x1-x2)^2+(y1-y2)^2);
+    var dx = x1 - x2;
+    var dy = y1 - y2;
+    return Math.sqrt(dx * dx + dy * dy);
 };
 
 // found this online, makes comparing two arrays very easy

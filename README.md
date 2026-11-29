@@ -2,9 +2,7 @@
 
 #### Paint the World!
 
-You build towers that spread your color of paint across the map, and battle other players who are trying to spread theirs.
-
-The client is Phaser 2 (vendored 2.4.8 plus phaser-plugin-isometric). The server is Node. Node 22 and Node 24 are the versions this tree is tested on (see `.nvmrc` and `engines`).
+You build towers that spread your color across the map. The land you hold pays income, and you spend it to build further. The client is one Phaser 2 game (vendored 2.4.8 plus phaser-plugin-isometric): the lobby and the match are both Phaser states. Node 22 and Node 24 are the versions this tree is tested on (see `.nvmrc` and `engines`).
 
 ## Setup
 
@@ -14,11 +12,9 @@ Install [Node.js](https://nodejs.org/) 22 or newer, then from the repository roo
 npm install
 ```
 
-That installs the app and the game code (npm workspaces). You do not need a separate install in each directory.
+That installs the app and the game code (npm workspaces).
 
 ## Run
-
-From the repository root:
 
 ```
 npm start
@@ -33,19 +29,33 @@ npm start
 
 The client builds the socket URLs from the page itself (`ws:` on `http`, `wss:` on `https`), so the same files work on localhost and behind HTTPS on fly.dev.
 
-Open [http://localhost:8080](http://localhost:8080) and click **START GAME**. A new player begins with $100 and a patch of their own paint near the opening camera, which is enough to place a tower (the sprinkler costs 45; the sniper and healer cost 90). Towers can only be placed on your own color. Pick a tower button, then click that paint.
+Open the page in two browser windows. `127.0.0.1` works the same as `localhost`.
 
-`npm run start:app` and `npm run start:game` start this same process. The lobby and the match are no longer separate servers.
+## How to play
 
-The lobby (`#setupContainer`) is the between-matches screen. `#between-matches-ad` is an empty placeholder for a future ad. Nothing is loaded into it.
+1. Type a name and pick a color. Each color can only be taken once. The first person in the lobby is the host.
+2. Click **READY** when you are set. **START GAME** begins a server-side match for everyone in the lobby. The host can start at any time. Anyone else can start once every player is ready.
+3. The match opens on your paint. Pick a tower on the left, then click your own color. A sprinkler costs $45. A sniper or a healer costs $90. You start with $100. The server refuses a tower you cannot afford or that is not standing on your paint.
+4. Owned land pays income, shown as `+$` per second. More paint, more income, more towers.
+5. The first player to own **30%** of the map wins. If nobody gets there, the player with the most paint when the **10 minute** clock runs out wins. A tie is a draw. **BACK TO LOBBY** returns you for a rematch.
 
-## Test
+`MATCH_DURATION_MS` and `WIN_TERRITORY_PERCENT` change the clock and the domination line. For example, a one-minute match:
+
+```
+MATCH_DURATION_MS=60000 npm start
+```
+
+`#between-matches-ad` is an empty placeholder on the lobby and on the match-end screen. Nothing is loaded into it, and it stays hidden while it is empty.
+
+## Tests
 
 ```
 npm test
 ```
 
-That syntax-checks the servers, checks the Fly deploy scripts against a fake `flyctl` (no network, no token), and runs two headless clients through the lobby, match start, and a round of sprinkler fire on one port.
+That syntax-checks the servers and the client, runs the lobby, economy, territory, and win-check tests, checks the Fly skip/fail scripts against a fake `flyctl`, and runs two headless clients through a lobby, a match start, and a round of sprinkler fire on one port.
+
+Continuous integration runs `npm test` on Node 22 and Node 24. The Docker image check runs once, on Node 22.
 
 ## Deploy
 
@@ -77,7 +87,9 @@ Paste the token at the prompt, or pass it on stdin so it stays out of shell hist
 gh secret set FLY_API_TOKEN < token.txt
 ```
 
-3. On GitHub, open **Actions**, choose **Fly bootstrap**, and run the workflow. It runs the tests, then `fly apps create worldwarpaint --org personal` (if the name is already taken by this app, that step continues) and `fly deploy --remote-only --ha=false`.
+3. On GitHub, open **Actions**, choose **Fly bootstrap**, and run the workflow. It runs the tests, then `fly apps create worldwarpaint --org personal` and `fly deploy --remote-only --ha=false`.
+
+If create says the app already exists, bootstrap deploys it. If the name has already been taken or is not available, bootstrap runs `flyctl status --app worldwarpaint` and deploys only when that succeeds. A name owned by someone else fails the workflow. Pick another name with `FLY_APP_NAME` and set the same name as `app` in `fly.toml`, then run bootstrap again.
 
 You can do that create-and-deploy by hand instead of the workflow:
 
@@ -90,7 +102,7 @@ fly deploy --ha=false
 
 ### Pushes to master
 
-The CI workflow runs tests, builds the image, and plays two headless clients against it. On a push to `master`, after those pass, it deploys.
+The test workflow runs `npm test` on Node 22 and Node 24, builds the image once, and plays two headless clients against it. On a push to `master`, after those pass, it deploys.
 
 That deploy exits successfully and does nothing when `FLY_API_TOKEN` is unset, and also when the Fly app does not exist yet. Set the secret and run **Fly bootstrap** once; later pushes to `master` deploy on their own.
 
@@ -99,3 +111,7 @@ If a Machine was ever scaled up, put it back to one before the next match:
 ```
 fly scale count 1 --ha=false
 ```
+
+## Not in this version
+
+`ideas.txt` is still the wishlist: mobile units and heroes, extra towers, paint wells, decks of cards, and capture the flag. None of that is in the match.
