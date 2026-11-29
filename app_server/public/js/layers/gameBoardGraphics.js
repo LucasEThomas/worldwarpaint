@@ -27,10 +27,12 @@ class GameBoardGraphics {
 
     getBitmap(){
         var gl = this.gl;
-        var pixelValues = new Uint8Array(4);
+        var width = 3548;
+        var height = 2048;
+        var pixelValues = new Uint8Array(width * height * 4);
         gl.useProgram(this.program);
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo2);
-        gl.readPixels(0, 0, 3548, 2048, gl.RGBA, gl.UNSIGNED_BYTE, pixelValues);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixelValues);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         return pixelValues;
     }

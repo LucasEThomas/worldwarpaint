@@ -8,8 +8,11 @@ class CensusArbiter {
 		}
 	}
 	processVotes(player, votes) {
-		votes.forEach((nVote, n) => {
-			this.electionDistricts[nVote.location].castVote(player.id, nVote.color, nVote.level)
+		if (!player || !Array.isArray(votes)) return;
+		votes.forEach((nVote) => {
+			if (!nVote || typeof nVote.location !== 'number') return;
+			if (nVote.location < 0 || nVote.location >= this.electionDistricts.length) return;
+			this.electionDistricts[nVote.location].castVote(player.id, nVote.color, nVote.level);
 		});
 	}
 
