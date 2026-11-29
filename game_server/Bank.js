@@ -1,35 +1,71 @@
 "use strict";
 
-// Sprinkler towers cost 45; sniper and healer cost 90. Income from owned
-// land starts at 0, so a new account needs a grant or the player cannot build.
-var STARTING_MONEY = 100;
+var rules = require('./rules.js');
 
 class Bank {
     constructor(censusResults) {
         this.accounts = [];
         this.censusResults = censusResults;
     }
+
     createAccount(player) {
-        let newAccount = new bankAccount(player)
-        this.accounts.push(newAccount);
-        player.syncMoney(newAccount.amount, newAccount.rate);
+        var account = new bankAccount(player);
+        this.accounts.push(account);
+        player.syncMoney(account.amount, account.rate);
+        return account;
     }
-    updateBankAccounts() {
-        this.accounts.forEach((nAcnt) => {
-            var score = this.censusResults[nAcnt.player.clrName];
-            nAcnt.rate = (typeof score === 'number' && isFinite(score)) ? score : 0;
-            nAcnt.amount += nAcnt.rate;
+
+    accountFor(player) {
+        return this.accounts.find(function (account) { return account.player.id === player.id; });
+    }
+
+    balanceOf(player) {
+        var account = this.accountFor(player);
+        return account ? account.amount : 0;
+    }
+
+    trySpend(player, cost) {
+        var account = this.accountFor(player);
+        if (!account) return { ok: false, reason: 'no account' };
+        if (typeof cost !== 'number' || !isFinite(cost) || cost < 0) {
+            return { ok: false, reason: 'bad cost' };
+        }
+        if (account.amount < cost) {
+            return { ok: false, reason: 'broke', amount: account.amount, rate: account.rate };
+        }
+        account.amount -= cost;
+        return { ok: true, amount: account.amount, rate: account.rate };
+    }
+
+    removeAccount(player) {
+        this.accounts = this.accounts.filter(function (account) {
+            return account.player.id !== player.id;
         });
     }
+
+    // rate is dollars per second. dtSeconds of 0 refreshes the rate without paying.
+    updateBankAccounts(dtSeconds) {
+        var dt = (typeof dtSeconds === 'number' && isFinite(dtSeconds) && dtSeconds > 0) ? dtSeconds : 0;
+        var self = this;
+        this.accounts.forEach(function (account) {
+            var score = self.censusResults[account.player.clrName];
+            var levelSum = (typeof score === 'number' && isFinite(score)) ? Math.max(0, score) : 0;
+            var fullDistricts = levelSum / rules.FULL_DISTRICT_LEVEL;
+            account.rate = fullDistricts * rules.INCOME_PER_DISTRICT_PER_SEC;
+            account.amount += account.rate * dt;
+        });
+    }
+
     transmitBankStatements() {
-        this.accounts.forEach((nAccount, n) => {
-            nAccount.player.syncMoney(nAccount.amount, nAccount.rate);
+        this.accounts.forEach(function (account) {
+            account.player.syncMoney(account.amount, account.rate);
         });
     }
 }
+
 class bankAccount {
     constructor(player) {
-        this.amount = STARTING_MONEY;
+        this.amount = rules.STARTING_MONEY;
         this.rate = 0;
         this.player = player;
     }

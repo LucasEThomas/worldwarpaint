@@ -6,6 +6,8 @@ class Player {
         this.id = id;
         this.clr = clr;
         this.clrName = clrName;
+        this.name = '';
+        this.spawn = null;
 
         this.onCensusVote = onCensusVote;
         this.onInitSync = onInitSync;
@@ -46,10 +48,8 @@ class Player {
             this.onDestroyTower(data.id);
         } else if (data.event === 'manual splatter') {
             this.onManualSplatter(this, data.x, data.y, data.radius, data.owner);
-        } else if (data.event === 'unit destination') {
+        } else if (data.event === 'unit destination' || data.event === 'tower destination') {
             this.onUnitDestination(this, data.id, data.x, data.y);
-        } else if (data.event === 'transmitBitmap') {
-            
         }
     }
 
@@ -58,7 +58,12 @@ class Player {
             event: 'initsyncServer',
             playerClr: this.clr,
             playerClrName: this.clrName,
+            playerName: this.name,
             playerID: this.id,
+            spawn: this.spawn,
+            endsAt: this.matchEndsAt || null,
+            durationMs: this.matchDurationMs || null,
+            winPercent: this.matchWinPercent,
             players: players,
             units: units,
             terrainMap: map.terrainMap,
@@ -91,6 +96,30 @@ class Player {
             player: player
         });
 	}
+    syncRemoveUnit(id) {
+        this.wsSend({
+            event: 'sync-removeUnit',
+            id: id
+        });
+    }
+    syncMatchStatus(status) {
+        this.wsSend(status);
+    }
+    syncMatchEnd(result) {
+        this.wsSend(result);
+    }
+    rejectAction(message) {
+        this.wsSend({
+            event: 'actionRejected',
+            message: message
+        });
+    }
+    syncPlayerLeft(id) {
+        this.wsSend({
+            event: 'playerLeft',
+            id: id
+        });
+    }
     requestBitmap(callback){
        	this.wsSend({
             event: 'requestBitmap'
@@ -101,6 +130,7 @@ class Player {
     toJSON() {
         return {
             id: this.id,
+            name: this.name,
             clr: this.clr,
             clrName: this.clrName
         };

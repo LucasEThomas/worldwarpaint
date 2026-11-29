@@ -1,50 +1,49 @@
 class gameServer {
     constructor() {
-        var host = window.document.location.host.replace(/:.*/, '');
+        var host = window.document.location.hostname;
         this.ws = new WebSocket('ws://' + host + ':8081');
-        this.ws.onopen = (e) => this.initialSync(e);
+        this.ws.onopen = () => this.initialSync();
         this.ws.onmessage = (e) => this.serverMessage(e);
+        this.ws.onclose = () => {
+            if (!game.matchOver && game.state && game.state.current === 'Play') {
+                showNotice('Disconnected from the match.');
+            }
+        };
 
         game.units.onUnitKilled = (id) => this.destroyTower(id);
     }
 
-    // send any init info to the server on start
-    initialSync(event) {
+    initialSync() {
+        if (!this.ws || this.ws.readyState !== 1) return;
         this.ws.send(JSON.stringify({
             event: 'initsyncClient',
             playerType: game.player.type,
-            // send player's id
             playerID: game.player.id,
-            playerClr: game.player.clr,
+            playerName: game.player.name,
             playerClrName: game.player.clrName
         }));
-    };
+    }
 
-    //this event happens whenever new game data comes down from the server
     serverMessage(event) {
         var data = JSON.parse(event.data);
-        //var blobPosition = new Victor(data.x, data.y);
-        //gameBoardLayer.drawRandomBlob(data.x, data.y, 10);
 
-        // this is part of the initial sync, when the server sends init data to the client
         if (data.event === 'initsyncServer') {
-            // server response to initialsyncClient
-
-            // draw map
             game.terrainRenderTexture.renderTerrainTexture(data.terrainMap);
-
-            // set player color
             game.player.clr = data.playerClr;
             game.player.clrName = data.playerClrName;
-            // save players for the game session
+            if (data.playerName) game.player.name = data.playerName;
+            if (data.spawn) {
+                game.player.spawn = data.spawn;
+                focusOnSpawn(data.spawn);
+            }
+            if (data.endsAt) game.matchEndsAt = data.endsAt;
+            if (data.durationMs) game.matchDurationMs = data.durationMs;
+            if (typeof data.winPercent === 'number') game.matchWinPercent = data.winPercent;
             game.players.setPlayers(data.players);
-            //set the player's id (the server could have changed it);
             game.player.id = data.playerID;
             document.cookie = 'pid=' + game.player.id + ';';
-            // display the towers that existed before the client connected
-            data.units.forEach((e, i) => {
-                // create a sprite to represent each tower from the server
-                game.units.newTower(e.x, e.y, e.id, e.ownerId, e.type);
+            data.units.forEach((unit) => {
+                game.units.newTower(unit.x, unit.y, unit.id, unit.ownerId, unit.type);
             });
         } else if (data.event === 'scheduleEvents') {
             game.eventQueue.queueEvents(data.schedule);
@@ -52,12 +51,23 @@ class gameServer {
             game.money.amount = data.amt;
             game.money.rate = data.rate;
         } else if (data.event === 'newPlayer') {
-			game.players.addPlayer(data.player);
+            game.players.addPlayer(data.player);
         } else if (data.event === 'sync-addUnit') {
             game.units.newTower(data.unit.x, data.unit.y, data.unit.id, data.unit.ownerId, data.unit.type);
-        } else if (data.event === 'requestBitmap') {
-            sendBitmap(game.gameBoardGraphics.getBitmap());
-            
+        } else if (data.event === 'sync-removeUnit') {
+            game.units.forgetUnit(data.id);
+        } else if (data.event === 'actionRejected') {
+            showNotice(data.message);
+        } else if (data.event === 'matchStatus') {
+            game.timeLeftMs = data.timeLeftMs;
+            game.timeLeftAt = Date.now();
+            game.standings = data.standings || [];
+            if (typeof data.winPercent === 'number') game.matchWinPercent = data.winPercent;
+        } else if (data.event === 'matchEnd') {
+            game.standings = data.standings || game.standings;
+            showEndScreen(data);
+        } else if (data.event === 'matchClosed') {
+            showNotice(data.message || 'The match is closed.');
         }
     }
 
@@ -71,18 +81,21 @@ class gameServer {
         }));
     }
     destroyTower(id) {
+        if (!this.ws || this.ws.readyState !== 1) return;
         this.ws.send(JSON.stringify({
             event: 'destroy tower',
-            id: id,
+            id: id
         }));
     }
     sendCensusData(tiles) {
+        if (!this.ws || this.ws.readyState !== 1) return;
         this.ws.send(JSON.stringify({
             event: 'census vote',
-            votes: tiles,
+            votes: tiles
         }));
     }
     manualSplatter(x, y, radius, owner) {
+        if (!this.ws || this.ws.readyState !== 1) return;
         this.ws.send(JSON.stringify({
             event: 'manual splatter',
             x: x,
@@ -91,20 +104,13 @@ class gameServer {
             owner: owner
         }));
     }
-    moveHero(x, y) {
+    moveHero(x, y, unitId) {
+        if (!this.ws || this.ws.readyState !== 1) return;
         this.ws.send(JSON.stringify({
-            event: 'tower destination',
-            id: 1,
+            event: 'unit destination',
+            id: unitId,
             x: x,
-            y: y,
+            y: y
         }));
     }
-    sendBitmap(bitmap) {
-        this.ws.send(JSON.stringify({
-            event: 'transmitBitmap',
-            bitmap: bitmap,
-        }));
-    }
-    
-
 }

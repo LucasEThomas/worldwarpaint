@@ -1,113 +1,184 @@
 "use strict";
-var Utility = require('./Utility.js');
-var Player = require('./Player.js');
 var crypto = require('crypto');
+var Player = require('./Player.js');
+var PaintColors = require('../shared/colors.js');
+var rules = require('../game_server/rules.js');
 
 class Room {
-    constructor(id, onPlayerChangeRoom) {
-        this.id = id;
-        this.players = [
-            (new Player()).setPlayerData({id: 1, name: 'Bob', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 2, name: 'Joshua', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 3, name: 'Diego', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 4, name: 'Carissa', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 5, name: 'Kayden', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 6, name: 'Larry', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 7, name: 'Francis', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 8, name: 'George', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 9, name: 'Electra', clr: '#4186EF', type: 'Commander', ready: false}),
-            (new Player()).setPlayerData({id: 10, name: 'Eleazar', clr: '#4186EF', type: 'Commander', ready: false}),
-        ];
-        this.onPlayerChangeRoom = onPlayerChangeRoom;
-        
-        setInterval(()=>{
-            let currentPlayer = this.players[Math.rangeInt(0,9)];
-            currentPlayer.ready = this.coinFlip();
-            currentPlayer.clr = this.pickRandomColor();
-            currentPlayer.type = this.pickRandomType();
-            this.broadcastUpdatedPlayer(currentPlayer);
-        }, 1000);
-        
-    }
-    addNewPlayer(ws){
-        // make a unique uuid
-        var id = crypto.randomUUID();
-        
-        var onUpdate = (player) => {
-            this.broadcastUpdatedPlayer(player);
+    constructor(options) {
+        options = options || {};
+        this.players = [];
+        this.hostId = null;
+        this.joinCount = 0;
+        this.onStartMatch = options.onStartMatch || function () {
+            return { ok: false, error: 'Match start is not configured.' };
         };
-        
-        var onJoinRoom = (newRoomId) => {
-            this.changePlayerRoom(ws, newRoomId);
-        };
-        
-        var onCreateRoom = (newRoomId) => {
-            this.changePlayerRoom(ws, newRoomId);
-        };
-		
-		var onLeaveRoom = (newRoomId) => {
-            this.changePlayerRoom(ws, newRoomId);
-        };
-        
-        var onDisconnect = (player) => {
-            this.playerDisconnected(player.id);
-        };
-        
-        var newPlayer = new Player(id, ws, onUpdate, onJoinRoom, onLeaveRoom, onCreateRoom, onDisconnect);
-        this.players.push(newPlayer);
-        newPlayer.sendMultiPlayersData(this.buildMultiPlayersData());
+        this.maxPlayers = options.maxPlayers || rules.MAX_PLAYERS;
     }
-    broadcastUpdatedPlayer(updatedPlayer){
-        //iterate through all players and tell them to send the new data through their sockets
-        this.players.forEach((currentPlayer,index)=>{
-            currentPlayer.sendPlayerData(updatedPlayer.toJSON());
-        });
-    }
-    changePlayerRoom(ws, newRoomId){
-        this.onPlayerChangeRoom(ws, newRoomId);
-        //remove player from array
-        this.players = this.players.filter(function(v) {
-            return v.id !== playerId;
-        });
-    }
-    playerDisconnected(playerId){
-        //remove player from array
-        this.players = this.players.filter((v)=>v.id !== playerId);
-    }
-    buildMultiPlayersData(){
-        var toReturn = [];
-        this.players.forEach((currentPlayer, index)=>{
-            if(currentPlayer.name){
-                toReturn.push(currentPlayer.toJSON());
+
+    addConnection(ws) {
+        if (this.players.length >= this.maxPlayers) {
+            if (ws && ws.readyState === 1) {
+                ws.send(JSON.stringify({ event: 'error', message: 'The lobby is full (8 players, one color each).' }));
+                ws.close();
             }
+            return null;
+        }
+
+        var self = this;
+        var player = new Player(crypto.randomUUID(), ws, {
+            onProfile: function (current, data) { self.setProfile(current, data); },
+            onReady: function (current, data) { self.setReady(current, data); },
+            onStart: function (current) { self.requestStart(current); },
+            onRefresh: function (current) { self.sendWelcome(current); },
+            onDisconnect: function (current) { self.playerDisconnected(current.id); }
         });
-        return toReturn;
+
+        this.joinCount += 1;
+        player.name = 'Painter ' + this.joinCount;
+        player.clrName = PaintColors.firstFree(this.players.map(function (current) { return current.clrName; }));
+        player.clr = PaintColors.byName[player.clrName].hex;
+        player.ready = false;
+        if (!this.hostId) this.hostId = player.id;
+        this.players.push(player);
+        this.sendWelcome(player);
+        this.broadcastRoster();
+        return player;
     }
-    
-    convertColorNameToColor(name){
-        var colorsDict = {
-            blue: '#4186EF', 
-            teal: '#57C5B8', 
-            white: '#ECE0F2',
-            yellow: '#ECC82F',
-            orange: '#F28B31', 
-            red: '#EB4D4D', 
-            magenta: '#EC53AC', 
-            violet: '#9950B4'
+
+    view(player) {
+        return {
+            id: player.id,
+            name: player.name,
+            clr: player.clr,
+            clrName: player.clrName,
+            ready: !!player.ready,
+            host: player.id === this.hostId
         };
-        return colorsDict[name];
     }
-    pickRandomColor(){
-        var colors = ['blue', 'teal', 'white', 'yellow', 'orange', 'red', 'magenta', 'violet'];
-        var chosenColor = colors[Math.rangeInt(0,colors.length-1)];
-        return this.convertColorNameToColor(chosenColor);
+
+    roster() {
+        var self = this;
+        return this.players.map(function (player) { return self.view(player); });
     }
-    pickRandomType(){
-        var types = ['Commander','Engineer','Champion','Archer'];
-        return types[Math.rangeInt(0,types.length-1)];
+
+    rulesPayload() {
+        return {
+            durationMs: rules.MATCH_DURATION_MS,
+            winPercent: rules.WIN_TERRITORY_PERCENT,
+            startingMoney: rules.STARTING_MONEY,
+            towerCosts: rules.TOWER_COSTS,
+            maxPlayers: this.maxPlayers
+        };
     }
-    coinFlip(){
-        return (Math.rangeInt(0,1)===1)?true:false;
+
+    sendWelcome(player) {
+        player.sendEvent({
+            event: 'welcome',
+            you: this.view(player),
+            roster: this.roster(),
+            rules: this.rulesPayload()
+        });
+    }
+
+    broadcastRoster() {
+        var payload = { event: 'roster', players: this.roster() };
+        this.players.forEach(function (player) { player.sendEvent(payload); });
+    }
+
+    broadcast(payload) {
+        this.players.forEach(function (player) { player.sendEvent(payload); });
+    }
+
+    setProfile(player, data) {
+        if (!player) return;
+        if (typeof data.name === 'string') {
+            var name = data.name.trim().slice(0, 16);
+            if (name) player.name = name;
+        }
+        if (typeof data.clrName === 'string') {
+            var wanted = data.clrName.toLowerCase();
+            if (PaintColors.byName[wanted]) {
+                var taken = this.players.some(function (other) {
+                    return other !== player && other.clrName === wanted;
+                });
+                if (taken && player.clrName !== wanted) {
+                    player.sendEvent({ event: 'error', message: 'That color is already taken.' });
+                } else {
+                    player.clrName = wanted;
+                    player.clr = PaintColors.byName[wanted].hex;
+                }
+            }
+        }
+        this.broadcastRoster();
+    }
+
+    setReady(player, data) {
+        if (!player) return;
+        player.ready = !!data.ready;
+        this.broadcastRoster();
+    }
+
+    canStart(player) {
+        if (!player || this.players.length < 1) {
+            return { ok: false, error: 'Nobody is here.' };
+        }
+        if (player.id === this.hostId) return { ok: true };
+        var allReady = this.players.every(function (current) { return current.ready; });
+        if (!allReady) {
+            return { ok: false, error: 'Only the host can start until everyone is ready.' };
+        }
+        return { ok: true };
+    }
+
+    requestStart(player) {
+        var check = this.canStart(player);
+        if (!check.ok) {
+            player.sendEvent({ event: 'error', message: check.error });
+            return check;
+        }
+        var roster = this.players.map(function (current) {
+            return { id: current.id, name: current.name, clrName: current.clrName };
+        });
+        var result = this.onStartMatch(roster);
+        var self = this;
+        if (result && typeof result.then === 'function') {
+            result.then(function (resolved) {
+                self.finishStart(player, resolved);
+            }).catch(function () {
+                player.sendEvent({ event: 'error', message: 'Could not start the match.' });
+            });
+            return { ok: true, pending: true };
+        }
+        return this.finishStart(player, result);
+    }
+
+    finishStart(player, result) {
+        if (!result || !result.ok) {
+            var message = (result && result.error) || 'Could not start the match.';
+            if (player) player.sendEvent({ event: 'error', message: message });
+            return { ok: false, error: message };
+        }
+        this.players.forEach(function (current) { current.ready = false; });
+        this.broadcast({
+            event: 'startMatch',
+            matchId: result.matchId,
+            players: result.players,
+            durationMs: result.durationMs,
+            winPercent: result.winPercent,
+            towerCosts: result.towerCosts,
+            startingMoney: result.startingMoney
+        });
+        this.broadcastRoster();
+        return result;
+    }
+
+    playerDisconnected(playerId) {
+        this.players = this.players.filter(function (player) { return player.id !== playerId; });
+        if (this.hostId === playerId) {
+            this.hostId = this.players.length ? this.players[0].id : null;
+        }
+        this.broadcastRoster();
     }
 }
 

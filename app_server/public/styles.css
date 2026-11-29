@@ -6,9 +6,31 @@
 
 html,
 body {
-    font-family: 'Play', sans-serif;
-/*    overflow: hidden;*/
+    font-family: 'Play', Arial, sans-serif;
+    overflow: hidden;
     margin: 0;
+    background: #14202b;
+    height: 100%;
+}
+
+#phaser_container {
+    width: 100%;
+    height: 100%;
+}
+
+#nameInput {
+    display: none;
+    position: fixed;
+    z-index: 5;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 6px 10px;
+    border: 2px solid #f2d48a;
+    border-radius: 2px;
+    background: #0e1520;
+    color: #f4f7fb;
+    font: 18px Arial, sans-serif;
+    outline: none;
 }
 
 .bigButton {

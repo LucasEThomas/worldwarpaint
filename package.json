@@ -14,6 +14,6 @@
     "start": "node scripts/start.js",
     "start:app": "npm start -w worldwarpaintappserver",
     "start:game": "npm start -w worldwarpaintgameserver",
-    "test": "npm test -w worldwarpaintappserver && npm test -w worldwarpaintgameserver && node --check scripts/start.js"
+    "test": "node --check scripts/start.js && node --check app_server/app_server.js && node --check app_server/Room.js && node --check game_server/game_server.js && node --check game_server/Game.js && node --check app_server/public/js/lobby.js && node --check app_server/public/js/game.js && node --check app_server/public/js/gameServer.js && node --test test/*.test.js"
   }
 }
