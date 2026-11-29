@@ -7,7 +7,7 @@ var Bank = require('./Bank.js');
 var SprinklerTower = require('./units/SprinklerTower.js');
 var SniperTower = require('./units/SniperTower.js');
 var HealerTower = require('./units/HealerTower.js');
-var uuid = require('node-uuid');
+var crypto = require('crypto');
 
 class Game {
     constructor() {
@@ -18,7 +18,13 @@ class Game {
         this.units = [];
         this.unitlessEvents = [];
 
-        this.interval = setInterval(() => this.gameLoop(), 250);
+        this.interval = setInterval(() => {
+            try {
+                this.gameLoop();
+            } catch (err) {
+                console.error('game loop error:', err);
+            }
+        }, 250);
 		
 		this.gameState = {
 			gameUnits: this.units,
@@ -27,7 +33,7 @@ class Game {
     }
     addNewPlayer(ws) {
         // make a unique uuid
-        var id = uuid.v4();
+        var id = crypto.randomUUID();
         var clrName = this.pickRandomColorName()
         var clr = Utility.hexToRgb(this.convertColorNameToColor(clrName));
 
@@ -67,8 +73,30 @@ class Game {
             player.initSyncServer(sendPlayers, this.units, this.map, -1); 
     }
 
+        this.grantStartingTerritory(player);
+    }
 
-
+    // Towers can only be built on your own color, and a fresh map has none.
+    // Drop a patch under the opening camera (it starts at 1020,200) so a
+    // click there can place a tower. Brush sprites are mostly empty, so
+    // several shapes are stacked on each spot to fill the gaps.
+    grantStartingTerritory(player) {
+        var radius = 96;
+        var brushes = [0, 5, 11, 17, 23, 29, 35, 41];
+        for (var x = 320; x <= 832; x += 64) {
+            for (var y = 544; y <= 800; y += 64) {
+                for (var b = 0; b < brushes.length; b++) {
+                    this.unitlessEvents.push({
+                        ownerId: player.id,
+                        type: 'manualSplatter',
+                        x: x,
+                        y: y,
+                        radius: radius,
+                        inputIndex: brushes[b]
+                    });
+                }
+            }
+        }
     }
     onDisconnect(player) {
         //remove player from the voter registry
@@ -77,11 +105,11 @@ class Game {
     onNewTower(player, x, y, type, ownerId) {
         let unit = null;
         if (type === 'sprinklerTower') {
-            unit = new SprinklerTower(uuid.v4(), x, y, player, this.gameState);
+            unit = new SprinklerTower(crypto.randomUUID(), x, y, player, this.gameState);
         } else if (type === 'sniperTower') {
-            unit = new SniperTower(uuid.v4(), x, y, player, this.gameState);
+            unit = new SniperTower(crypto.randomUUID(), x, y, player, this.gameState);
         } else if (type === 'healerTower') {
-            unit = new HealerTower(uuid.v4(), x, y, player, this.gameState);
+            unit = new HealerTower(crypto.randomUUID(), x, y, player, this.gameState);
         }
 
         if (unit) {

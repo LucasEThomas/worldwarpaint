@@ -20,8 +20,17 @@ class Player {
                 this.onDisconnect(this);
                 this.ws = null;
             });
-            ws.on('message', (data, flags)=>{
-                this.messageRxvd(JSON.parse(data));
+            ws.on('message', (data)=>{
+                var message = readClientMessage(data);
+                if (!message) {
+                    console.warn('ignoring malformed game message');
+                    return;
+                }
+                try {
+                    this.messageRxvd(message);
+                } catch (err) {
+                    console.warn('error handling game message:', err && err.message);
+                }
             });
         }
     }
@@ -48,6 +57,7 @@ class Player {
         this.wsSend({
             event: 'initsyncServer',
             playerClr: this.clr,
+            playerClrName: this.clrName,
             playerID: this.id,
             players: players,
             units: units,
@@ -99,6 +109,17 @@ class Player {
         if(this.ws && this.ws.readyState == this.ws.OPEN){
             this.ws.send(JSON.stringify(data));
         }
+    }
+}
+
+function readClientMessage(data) {
+    try {
+        var text = typeof data === 'string' ? data : (Buffer.isBuffer(data) ? data.toString('utf8') : String(data));
+        var parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object') return null;
+        return parsed;
+    } catch (err) {
+        return null;
     }
 }
 
