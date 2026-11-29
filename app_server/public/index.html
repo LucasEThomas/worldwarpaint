@@ -250,6 +250,11 @@
     <script src="js/units/healthBar.js"></script>
     <script src="js/parameters/towerClasses.js"></script>
     <input id="nameInput" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name">
+    <!-- BETWEEN-MATCHES AD SLOT (unused).
+         No ad script, pixel, or network request is loaded.
+         Shown on the lobby and on the match-end screen, hidden during play.
+         Leave #between-matches-ad empty until a creative is placed inside it. -->
+    <aside id="between-matches-ad" data-ad-slot="between-matches" hidden></aside>
     <div id="phaser_container"></div>
     <div id="backbuffer" style="display: none;">
         <canvas id="gameboard_canvas" style="border: none;" width="3548" height="2048"></canvas>

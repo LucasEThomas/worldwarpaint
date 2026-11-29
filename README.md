@@ -12,7 +12,7 @@ Install [Node.js](https://nodejs.org/) 22 or newer, then from the repository roo
 npm install
 ```
 
-That installs both the app server and the game server (npm workspaces).
+That installs the app and the game code (npm workspaces).
 
 ## Run
 
@@ -20,12 +20,16 @@ That installs both the app server and the game server (npm workspaces).
 npm start
 ```
 
-`make` does the same thing. `npm start` runs both processes:
+`make` does the same thing. One process listens on `PORT` (default **8080**) and serves everything on that origin:
 
-- **App server** — [http://localhost:8080](http://localhost:8080) serves the client and hosts the lobby WebSocket on port **8181**.
-- **Game server** — authoritative WebSocket on port **8081** (250ms tick). The lobby asks it to start a match on `127.0.0.1:8091`.
+- `http://localhost:8080` — the client
+- `ws://localhost:8080/lobby` — the lobby
+- `ws://localhost:8080/game` — the match (250ms tick)
+- `http://localhost:8080/healthz` — liveness, plain text `ok`
 
-Open the page in two browser windows (or two machines that can reach this host). `127.0.0.1` works the same as `localhost`.
+The client builds the socket URLs from the page itself (`ws:` on `http`, `wss:` on `https`), so the same files work on localhost and behind HTTPS on fly.dev.
+
+Open the page in two browser windows. `127.0.0.1` works the same as `localhost`.
 
 ## How to play
 
@@ -41,18 +45,73 @@ Open the page in two browser windows (or two machines that can reach this host).
 MATCH_DURATION_MS=60000 npm start
 ```
 
+`#between-matches-ad` is an empty placeholder on the lobby and on the match-end screen. Nothing is loaded into it, and it stays hidden while it is empty.
+
 ## Tests
 
 ```
 npm test
 ```
 
-That syntax-checks the servers and runs the lobby, economy, territory, and win-check tests. Continuous integration runs `npm ci` and `npm test` on Node 22 and Node 24.
+That syntax-checks the servers and the client, runs the lobby, economy, territory, and win-check tests, checks the Fly skip/fail scripts against a fake `flyctl`, and runs two headless clients through a lobby, a match start, and a round of sprinkler fire on one port.
+
+Continuous integration runs `npm test` on Node 22 and Node 24. The Docker image check runs once, on Node 22.
+
+## Deploy
+
+Fly.io app `worldwarpaint`, organization `personal`, region `dfw`. One `shared-cpu-1x` Machine with 256 MB. The match is stored in memory, so the app stays on that single Machine: `auto_stop_machines` is `"off"`, deploys pass `--ha=false` (Fly would otherwise create two Machines on the first deploy), and there is no volume. A restart starts a fresh match.
+
+The public URL after the first deploy is `https://worldwarpaint.fly.dev`. The page, `/lobby`, `/game`, and `/healthz` are all on that origin.
+
+No token is stored in this repository. CI never prints `FLY_API_TOKEN`. Nothing here runs `fly` until that secret exists.
+
+### One-time setup
+
+Install [flyctl](https://fly.io/docs/flyctl/install/) and the [GitHub CLI](https://cli.github.com/), then log in (`fly auth login` and `gh auth login`).
+
+1. Create an **org** deploy token. An app-scoped deploy token cannot create the app, and the app does not exist yet. Copy the whole line flyctl prints, including the `FlyV1 ` prefix and the space after it. `--expiry` is optional; this one is a year, and the default is much longer.
+
+```
+fly tokens create org --org personal --name "worldwarpaint github" --expiry 8760h
+```
+
+2. Store it as the `FLY_API_TOKEN` repository secret. The quotes matter, because the token contains a space:
+
+```
+gh secret set FLY_API_TOKEN
+```
+
+Paste the token at the prompt, or pass it on stdin so it stays out of shell history:
+
+```
+gh secret set FLY_API_TOKEN < token.txt
+```
+
+3. On GitHub, open **Actions**, choose **Fly bootstrap**, and run the workflow. It runs the tests, then `fly apps create worldwarpaint --org personal` and `fly deploy --remote-only --ha=false`.
+
+If create says the app already exists, bootstrap deploys it. If the name has already been taken or is not available, bootstrap runs `flyctl status --app worldwarpaint` and deploys only when that succeeds. A name owned by someone else fails the workflow. Pick another name with `FLY_APP_NAME` and set the same name as `app` in `fly.toml`, then run bootstrap again.
+
+You can do that create-and-deploy by hand instead of the workflow:
+
+```
+fly apps create worldwarpaint --org personal
+fly deploy --ha=false
+```
+
+`fly launch --no-deploy` also works from a checkout that already contains this `fly.toml`. Decline the prompt if it offers to overwrite `fly.toml` or the `Dockerfile`. The first real release is still `fly deploy --ha=false` (or the bootstrap workflow).
+
+### Pushes to master
+
+The test workflow runs `npm test` on Node 22 and Node 24, builds the image once, and plays two headless clients against it. On a push to `master`, after those pass, it deploys.
+
+That deploy exits successfully and does nothing when `FLY_API_TOKEN` is unset, and also when the Fly app does not exist yet. Set the secret and run **Fly bootstrap** once; later pushes to `master` deploy on their own.
+
+If a Machine was ever scaled up, put it back to one before the next match:
+
+```
+fly scale count 1 --ha=false
+```
 
 ## Not in this version
 
 `ideas.txt` is still the wishlist: mobile units and heroes, extra towers, paint wells, decks of cards, and capture the flag. None of that is in the match.
-
-## Notes
-
-`www/` is an older copy of the client and is not what the app server serves. `app_server/app.yaml`, `app_server/app_server.yaml`, and `game_server/game_server.yaml` describe App Engine Managed VMs, which are no longer a deployment target. Local play does not use them.

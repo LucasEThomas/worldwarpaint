@@ -113,6 +113,7 @@ function updateMatchHud() {
 
 function showEndScreen(data) {
     game.matchOver = true;
+    if (typeof setBetweenMatchesAd === 'function') setBetweenMatchesAd(true);
     if (game.gameInputs && game.gameInputs.abilityCursor) {
         game.gameInputs.abilityCursor.destroy();
         game.gameInputs.abilityCursor = null;

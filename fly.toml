@@ -1,0 +1,45 @@
+# Paint the World! on one Fly app and one Machine.
+#
+# The match lives in process memory, so a second Machine is a different game.
+# fly.toml cannot set a machine count. Deploys pass --ha=false, which creates
+# one Machine instead of Fly's default two. Do not scale this app above 1.
+# There is no volume; a restart starts a fresh match.
+#
+# The app name is also the default hostname: https://worldwarpaint.fly.dev
+# Create it in the personal org (see the README Deploy section).
+
+app = "worldwarpaint"
+primary_region = "dfw"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+
+[deploy]
+  # Replace the Machine in place. bluegreen and canary boot a second
+  # Machine beside the one that is holding the match.
+  strategy = "rolling"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Autostop would wipe the in-memory match. min_machines_running is only
+  # consulted when autostop is "stop" or "suspend"; it is set to 1 so the
+  # floor stays one Machine if that is ever turned on. With autostop off,
+  # autostart is off too (Fly's pairing for these two settings).
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "15s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

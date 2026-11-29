@@ -22,16 +22,18 @@ function sendLobby(payload) {
 }
 
 function connectLobby() {
-    var url = location.origin + '/externalip';
-    fetch(url).then(function (res) { return res.text(); }).then(function (ip) {
-        openLobbySocket((ip || '').trim() || location.hostname);
-    }).catch(function () {
-        openLobbySocket(location.hostname);
-    });
+    openLobbySocket();
 }
 
-function openLobbySocket(host) {
-    lobby.ws = new WebSocket('ws://' + host + ':8181');
+function setBetweenMatchesAd(visible) {
+    var slot = document.getElementById('between-matches-ad');
+    if (!slot) return;
+    if (visible) slot.removeAttribute('hidden');
+    else slot.setAttribute('hidden', '');
+}
+
+function openLobbySocket() {
+    lobby.ws = new WebSocket(sameOriginWebSocket('/lobby'));
     lobby.ws.onopen = function () {
         lobby.connected = true;
         if (inLobby()) LobbyState.sync();
@@ -120,10 +122,12 @@ var LobbyState = {
         game.camera.y = 0;
         var input = document.getElementById('nameInput');
         if (input) input.style.display = 'block';
+        setBetweenMatchesAd(true);
         this.layout();
     },
 
     shutdown: function () {
+        setBetweenMatchesAd(false);
         var input = document.getElementById('nameInput');
         if (input) input.style.display = 'none';
         if (lobbyUi && lobbyUi.root) {

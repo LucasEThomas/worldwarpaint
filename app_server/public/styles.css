@@ -245,3 +245,26 @@ input[type=radio]:checked + label:before {
     display:flex;
     flex-flow:row wrap;
 }
+
+/*
+ * Between-matches ad slot. Unused on purpose: the element stays in the lobby
+ * so a later creative has a place to land, and it stays invisible while empty.
+ */
+/*
+ * Between-matches ad slot. Unused on purpose: it is in the page on the lobby
+ * and the match-end screen, and it stays invisible while empty.
+ */
+#between-matches-ad[data-ad-slot="between-matches"]:empty {
+    display: none;
+}
+
+#between-matches-ad {
+    position: fixed;
+    z-index: 6;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    box-sizing: border-box;
+    width: min(728px, calc(100% - 32px));
+    min-height: 90px;
+}
