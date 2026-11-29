@@ -11,6 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+# Obsolete. App Engine Managed VMs (vm: true) are no longer available.
+# Local play does not use this file. See the repository README.
 # [START runtime]
 runtime: nodejs
 vm: true

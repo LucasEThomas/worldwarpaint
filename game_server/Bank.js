@@ -1,5 +1,9 @@
 "use strict";
 
+// Sprinkler towers cost 45; sniper and healer cost 90. Income from owned
+// land starts at 0, so a new account needs a grant or the player cannot build.
+var STARTING_MONEY = 100;
+
 class Bank {
     constructor(censusResults) {
         this.accounts = [];
@@ -8,10 +12,12 @@ class Bank {
     createAccount(player) {
         let newAccount = new bankAccount(player)
         this.accounts.push(newAccount);
+        player.syncMoney(newAccount.amount, newAccount.rate);
     }
     updateBankAccounts() {
         this.accounts.forEach((nAcnt) => {
-            nAcnt.rate = this.censusResults[nAcnt.player.clrName];
+            var score = this.censusResults[nAcnt.player.clrName];
+            nAcnt.rate = (typeof score === 'number' && isFinite(score)) ? score : 0;
             nAcnt.amount += nAcnt.rate;
         });
     }
@@ -23,7 +29,7 @@ class Bank {
 }
 class bankAccount {
     constructor(player) {
-        this.amount = 0;
+        this.amount = STARTING_MONEY;
         this.rate = 0;
         this.player = player;
     }

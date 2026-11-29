@@ -5,10 +5,7 @@
   "private": true,
   "scripts": {
     "start": "node app_server.js",
-    "monitor": "nodemon app_server.js",
-    "deploy": "gcloud preview app deploy app_server.yaml",
-    "lint": "jshint --exclude-path=.gitignore .",
-    "test": "npm run lint"
+    "test": "node --check app_server.js"
   },
   "author": "Velocirapps",
   "contributors": [
@@ -19,18 +16,10 @@
   ],
   "license": "",
   "dependencies": {
-    "@google-cloud/pubsub": "^0.1.1",
-    "express": "^4.13.4",
-    "gcloud": "^0.37.0",
-    "mongoose": "^4.5.7",
-    "node-uuid": "^1.4.7",
-    "request": "^2.69.0",
-    "ws": "^0.8.1"
-  },
-  "devDependencies": {
-    "jshint": "^2.8.0"
+    "express": "^4.22.3",
+    "ws": "^8.23.1"
   },
   "engines": {
-    "node": ">=5.8.0"
+    "node": ">=22"
   }
 }

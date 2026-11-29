@@ -1,0 +1,19 @@
+{
+  "name": "worldwarpaint",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Paint the World! local multiplayer game (Phaser 2 client, Node servers).",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "app_server",
+    "game_server"
+  ],
+  "scripts": {
+    "start": "node scripts/start.js",
+    "start:app": "npm start -w worldwarpaintappserver",
+    "start:game": "npm start -w worldwarpaintgameserver",
+    "test": "npm test -w worldwarpaintappserver && npm test -w worldwarpaintgameserver && node --check scripts/start.js"
+  }
+}

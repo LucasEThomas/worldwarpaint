@@ -5,10 +5,7 @@
   "private": true,
   "scripts": {
     "start": "node game_server.js",
-    "monitor": "nodemon game_server.js",
-    "deploy": "gcloud preview app deploy game_server.yaml",
-    "lint": "jshint --exclude-path=.gitignore .",
-    "test": "npm run lint"
+    "test": "node --check game_server.js"
   },
   "author": "Velocirapps",
   "contributors": [
@@ -19,16 +16,10 @@
   ],
   "license": "",
   "dependencies": {
-    "@google-cloud/pubsub": "^0.1.1",
-    "mongoose": "^4.5.7",
-    "node-uuid": "^1.4.7",
     "victor": "^1.1.0",
-    "ws": "^0.8.1"
-  },
-  "devDependencies": {
-    "jshint": "^2.8.0"
+    "ws": "^8.23.1"
   },
   "engines": {
-    "node": ">=0.12.7"
+    "node": ">=22"
   }
 }

@@ -1,7 +1,7 @@
 "use strict";
 var Utility = require('./Utility.js');
 var Player = require('./Player.js');
-var uuid = require('node-uuid');
+var crypto = require('crypto');
 
 class Room {
     constructor(id, onPlayerChangeRoom) {
@@ -31,7 +31,7 @@ class Room {
     }
     addNewPlayer(ws){
         // make a unique uuid
-        var id = uuid.v4();
+        var id = crypto.randomUUID();
         
         var onUpdate = (player) => {
             this.broadcastUpdatedPlayer(player);

@@ -20,8 +20,17 @@ class Player {
                 this.onDisconnect(this);
             });
 
-            ws.on('message', (data, flags) => {
-                this.messageRxvd(JSON.parse(data));
+            ws.on('message', (data) => {
+                var message = readClientMessage(data);
+                if (!message) {
+                    console.warn('ignoring malformed lobby message');
+                    return;
+                }
+                try {
+                    this.messageRxvd(message);
+                } catch (err) {
+                    console.warn('error handling lobby message:', err && err.message);
+                }
             });
         }
     }
@@ -71,6 +80,17 @@ class Player {
             type: this.type,
             ready: this.ready,
         };
+    }
+}
+
+function readClientMessage(data) {
+    try {
+        var text = typeof data === 'string' ? data : (Buffer.isBuffer(data) ? data.toString('utf8') : String(data));
+        var parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object') return null;
+        return parsed;
+    } catch (err) {
+        return null;
     }
 }
 
