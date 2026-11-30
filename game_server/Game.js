@@ -10,6 +10,8 @@ var HealerTower = require('./units/HealerTower.js');
 var PaintColors = require('../shared/colors.js');
 var rules = require('./rules.js');
 var evaluateMatch = require('./matchRules.js').evaluateMatch;
+var PracticeBot = require('./Bot.js').PracticeBot;
+var BOT_NAME = require('./Bot.js').BOT_NAME;
 var crypto = require('crypto');
 
 // Bases sit in the 2048² paint space, far enough apart that the opening blobs do not touch.
@@ -38,6 +40,7 @@ class Game {
         this.openingSplatters = [];
         this.roster = [];
         this.rosterById = {};
+        this.bots = [];
         this.rules = rules;
         this.state = 'idle';
         this.id = null;
@@ -60,10 +63,23 @@ class Game {
             return { ok: false, error: 'This match only seats ' + rules.MAX_PLAYERS + ' players.' };
         }
 
+        var incoming = players.map(function (src) { return src; });
+        // A lone visitor still gets a match: a practice painter takes the other base.
+        if (incoming.length === 1) {
+            var taken = [];
+            if (incoming[0] && incoming[0].clrName) taken.push(incoming[0].clrName);
+            incoming.push({
+                id: 'bot-' + crypto.randomUUID(),
+                name: BOT_NAME,
+                clrName: PaintColors.firstFree(taken),
+                bot: true
+            });
+        }
+
         var used = [];
         this.roster = [];
         var self = this;
-        players.forEach(function (src, index) {
+        incoming.forEach(function (src, index) {
             var clrName = src && src.clrName;
             if (!PaintColors.byName[clrName] || used.indexOf(clrName) !== -1) {
                 clrName = PaintColors.firstFree(used);
@@ -78,7 +94,8 @@ class Game {
                 clrName: clrName,
                 clr: { r: color.r, g: color.g, b: color.b },
                 hex: color.hex,
-                spawn: { x: spawn.x, y: spawn.y }
+                spawn: { x: spawn.x, y: spawn.y },
+                bot: !!(src && src.bot)
             });
         });
         this.rosterById = {};
@@ -106,7 +123,8 @@ class Game {
                     clrName: slot.clrName,
                     clr: slot.hex,
                     rgb: slot.clr,
-                    spawn: slot.spawn
+                    spawn: slot.spawn,
+                    bot: !!slot.bot
                 };
             }),
             durationMs: rules.MATCH_DURATION_MS,
@@ -135,7 +153,7 @@ class Game {
     bindSocket(ws, id) {
         if (this.state !== 'playing') return null;
         var slot = this.rosterById[String(id)];
-        if (!slot) return null;
+        if (!slot || slot.bot) return null;
         if (this.players.some(function (player) { return player.id === slot.id; })) return null;
 
         var self = this;
@@ -174,6 +192,10 @@ class Game {
         player.matchEndsAt = this.endsAt;
         player.matchDurationMs = this.rules.MATCH_DURATION_MS;
         player.matchWinPercent = this.rules.WIN_TERRITORY_PERCENT;
+
+        // The practice painter is painted in before this player's first sync,
+        // so the opening message already contains the opponent and their paint.
+        this.awakenBots();
 
         var sendPlayers = this.players.map(function (current) { return current.toJSON(); });
         // Floor colors are rebuilt from splatter events. A full bitmap is ~29MB,
@@ -217,6 +239,46 @@ class Game {
         return events;
     }
 
+    awakenBots() {
+        var self = this;
+        this.roster.forEach(function (slot) {
+            if (!slot.bot) return;
+            if (self.players.some(function (current) { return current.id === slot.id; })) return;
+            var bot = new Player(
+                slot.id,
+                null,
+                slot.clrName,
+                slot.clr,
+                function () {},
+                function () {},
+                function () {},
+                function () {},
+                function () {},
+                function () {},
+                function () {}
+            );
+            bot.name = slot.name;
+            bot.spawn = slot.spawn;
+            bot.isBot = true;
+            bot.synced = true;
+            bot.granted = true;
+            self.players.push(bot);
+            self.bank.createAccount(bot);
+            self.censusData.registerVoter(bot.id);
+            var events = self.buildStartingSplatters(bot);
+            self.openingSplatters = self.openingSplatters.concat(events);
+            self.claimStartingTerritory(bot);
+            self.bots.push(new PracticeBot(self, bot));
+            // Anyone already in the match hears about the new paint. The player
+            // whose sync is in progress is not granted yet; they receive it as
+            // the prior-splatters bundle after their init message.
+            self.players.forEach(function (other) {
+                if (other === bot || !other.granted) return;
+                other.syncNewEvents([events, [], [], [], []]);
+            });
+        });
+    }
+
     claimStartingTerritory(player) {
         var radius = 80;
         var cx = player.spawn.x;
@@ -246,7 +308,8 @@ class Game {
             other.syncPlayerLeft(player.id);
         });
 
-        if (this.state === 'playing' && this.players.length === 0) {
+        // A practice painter does not keep the match locked after the last person leaves.
+        if (this.state === 'playing' && !this.players.some(function (current) { return !current.isBot; })) {
             this.state = 'ended';
         }
     }
@@ -317,7 +380,8 @@ class Game {
                 clr: slot.hex,
                 districts: districts,
                 percent: (districts / total) * 100,
-                connected: !!connected[slot.id]
+                connected: !!connected[slot.id],
+                bot: !!slot.bot
             };
         });
     }
@@ -360,6 +424,7 @@ class Game {
         this.censusData.holdElections();
         this.bank.updateBankAccounts(this.rules.TICK_MS / 1000);
         this.bank.transmitBankStatements();
+        for (var b = 0; b < this.bots.length; b++) this.bots[b].tick();
 
         if (this.startedAt) {
             var elapsed = Date.now() - this.startedAt;

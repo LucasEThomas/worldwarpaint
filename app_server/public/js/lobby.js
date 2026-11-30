@@ -78,16 +78,128 @@ function onLobbyMessage(data) {
     }
 }
 
+var HOWTO_KEY = 'wwp-howto-dismissed';
+
+function howToDismissed() {
+    try { return window.localStorage.getItem(HOWTO_KEY) === '1'; }
+    catch (err) { return false; }
+}
+
+function pageAddress() {
+    if (typeof location === 'undefined' || !location.origin) return 'this page';
+    return location.origin;
+}
+
+function clockLabel(ms) {
+    if (ms >= 60000 && ms % 60000 === 0) return (ms / 60000) + ' min';
+    return Math.round((ms || 0) / 1000) + ' sec';
+}
+
 function rulesBlurb(matchRules) {
     if (!matchRules) return 'Connecting to the lobby…';
-    var ms = matchRules.durationMs;
-    var clock;
-    if (ms >= 60000 && ms % 60000 === 0) clock = (ms / 60000) + ' min';
-    else clock = Math.round(ms / 1000) + ' sec';
     var costs = matchRules.towerCosts || {};
-    return 'First to own ' + matchRules.winPercent + '% of the map, or the most paint after ' + clock +
+    return 'First to own ' + matchRules.winPercent + '% of the map, or the most paint after ' + clockLabel(matchRules.durationMs) +
         '. Sprinkler $' + costs.sprinklerTower + ', sniper and healer $' + costs.sniperTower +
         '. You start with $' + matchRules.startingMoney + ', and the land you own pays income.';
+}
+
+function inviteBlurb() {
+    return 'Share ' + pageAddress() + ' to invite a friend. Pick a name and a color, then READY. START GAME works alone: a practice painter joins you.';
+}
+
+function howToCopy(matchRules) {
+    var win = matchRules && matchRules.winPercent ? matchRules.winPercent : 30;
+    var money = matchRules && matchRules.startingMoney ? matchRules.startingMoney : 100;
+    var costs = (matchRules && matchRules.towerCosts) || { sprinklerTower: 45, sniperTower: 90, healerTower: 90 };
+    var clock = clockLabel(matchRules && matchRules.durationMs ? matchRules.durationMs : 600000);
+    return [
+        'Share ' + pageAddress() + ' with a friend. You each pick a name and a color, press READY, then START GAME.',
+        'Here by yourself? START GAME. A practice painter takes the other base so you can try a match.',
+        'Your paint is already on the map. Pick a tower on the left and click that color. Sprinkler $' + costs.sprinklerTower + ' spreads paint. Sniper $' + costs.sniperTower + ' shoots enemy towers. Healer $' + costs.healerTower + ' repairs yours.',
+        'You start with $' + money + '. Land you hold pays income. First to ' + win + '% of the map wins. If the ' + clock + ' timer runs out, the most paint wins.'
+    ];
+}
+
+function dismissHowTo() {
+    try { window.localStorage.setItem(HOWTO_KEY, '1'); }
+    catch (err) { /* private mode still lets them play */ }
+    if (lobbyUi && lobbyUi.howto) {
+        lobbyUi.howto.destroy(true);
+        lobbyUi.howto = null;
+        lobbyUi.howtoBody = null;
+    }
+    window.__howto = null;
+    if (inLobby() && LobbyState.ensureHowToButton) LobbyState.ensureHowToButton();
+    if (inLobby() && LobbyState.positionNameInput) LobbyState.positionNameInput();
+}
+
+function showHowTo() {
+    if (!lobbyUi || !lobbyUi.root || !game) return;
+    if (lobbyUi.howto) lobbyUi.howto.destroy(true);
+    if (lobbyUi.howToButton) {
+        lobbyUi.howToButton.destroy();
+        lobbyUi.howToButton = null;
+    }
+    var w = game.width || window.innerWidth;
+    var h = game.height || window.innerHeight;
+    var group = game.add.group();
+    lobbyUi.root.add(group);
+    lobbyUi.howto = group;
+
+    var dim = game.add.graphics(0, 0);
+    dim.beginFill(0x070b10, 0.84);
+    dim.drawRect(0, 0, w, h);
+    dim.endFill();
+    dim.inputEnabled = true;
+    dim.hitArea = new Phaser.Rectangle(0, 0, w, h);
+    dim.input.priorityID = 1;
+    group.add(dim);
+
+    var cardW = Math.min(640, w - 24);
+    var cardH = Math.min(Math.max(280, h - 20), 500);
+    var cardX = Math.round((w - cardW) / 2);
+    var cardY = Math.round(Math.max(8, (h - cardH) / 2));
+    var card = game.add.graphics(0, 0);
+    card.beginFill(0x1b2838, 1);
+    card.drawRect(cardX, cardY, cardW, cardH);
+    card.endFill();
+    card.lineStyle(4, 0xf2d48a, 1);
+    card.drawRect(cardX, cardY, cardW, cardH);
+    group.add(card);
+
+    var title = game.add.text(cardX + cardW / 2, cardY + 14, 'HOW TO PLAY', {
+        font: 'bold 28px Arial',
+        fill: '#f2d48a'
+    });
+    title.anchor.setTo(0.5, 0);
+    group.add(title);
+
+    var bodySize = h < 640 ? 14 : 16;
+    var body = game.add.text(cardX + 22, cardY + 54, howToCopy(lobby.rules).join('\n\n'), {
+        font: bodySize + 'px Arial',
+        fill: '#e7eef6',
+        align: 'left',
+        wordWrap: true,
+        wordWrapWidth: cardW - 44
+    });
+    group.add(body);
+    lobbyUi.howtoBody = body;
+
+    var bw = 200;
+    var bh = 46;
+    var bx = Math.round(cardX + (cardW - bw) / 2);
+    var by = cardY + cardH - bh - 16;
+    var bmd = game.add.bitmapData(bw, bh);
+    paintButton(bmd, 'GOT IT', '#2f6fed');
+    var sprite = bmd.addToWorld(bx, by);
+    sprite.inputEnabled = true;
+    sprite.input.priorityID = 10;
+    sprite.input.useHandCursor = true;
+    sprite.events.onInputDown.add(dismissHowTo);
+    group.add(sprite);
+
+    window.__howto = { open: true, dismiss: { x: bx, y: by, w: bw, h: bh } };
+    if (LobbyState.positionNameInput) LobbyState.positionNameInput();
 }
 
 function paintButton(bmd, label, fill) {
@@ -164,7 +276,18 @@ var LobbyState = {
         lobbyUi.root.add(blurb);
         lobbyUi.blurb = blurb;
 
-        var nameY = top + 130;
+        var invite = game.add.text(cx, top + 124, inviteBlurb(), {
+            font: '16px Arial',
+            fill: '#9fd0ff',
+            align: 'center',
+            wordWrap: true,
+            wordWrapWidth: Math.min(720, w - 80)
+        });
+        invite.anchor.setTo(0.5, 0);
+        lobbyUi.root.add(invite);
+        lobbyUi.invite = invite;
+
+        var nameY = top + 196;
         var nameLabel = game.add.text(cx - 250, nameY + 8, 'NAME', {
             font: 'bold 14px Arial',
             fill: '#8ea0b5'
@@ -238,7 +361,26 @@ var LobbyState = {
         lobbyUi.status.anchor.setTo(0.5, 0);
         lobbyUi.root.add(lobbyUi.status);
 
+        if (howToDismissed()) this.ensureHowToButton();
+        else showHowTo();
         this.sync();
+    },
+
+    ensureHowToButton: function () {
+        if (!lobbyUi || !lobbyUi.root || lobbyUi.howto || lobbyUi.howToButton) return;
+        var w = game.width || window.innerWidth;
+        var box = lobby.boxes && lobby.boxes.nameInput;
+        var x = Math.max(8, w - 166);
+        var y = box ? Math.max(8, box.y - 40) : 12;
+        var bmd = game.add.bitmapData(150, 32);
+        paintButton(bmd, 'HOW TO PLAY', '#24507a');
+        var sprite = bmd.addToWorld(x, y);
+        sprite.inputEnabled = true;
+        sprite.input.useHandCursor = true;
+        sprite.events.onInputDown.add(function () { showHowTo(); });
+        lobbyUi.root.add(sprite);
+        lobbyUi.howToButton = sprite;
+        window.__howtoButton = { x: x, y: y, w: 150, h: 32 };
     },
 
     positionNameInput: function () {
@@ -246,7 +388,7 @@ var LobbyState = {
         var box = lobby.boxes.nameInput;
         if (!input || !box || !game.canvas) return;
         var rect = game.canvas.getBoundingClientRect();
-        input.style.display = inLobby() ? 'block' : 'none';
+        input.style.display = (inLobby() && !(lobbyUi && lobbyUi.howto)) ? 'block' : 'none';
         input.style.left = (rect.left + box.x) + 'px';
         input.style.top = (rect.top + box.y) + 'px';
         input.style.width = box.w + 'px';
@@ -256,6 +398,8 @@ var LobbyState = {
     sync: function () {
         if (!lobbyUi) return;
         if (lobbyUi.blurb) lobbyUi.blurb.text = rulesBlurb(lobby.rules);
+        if (lobbyUi.invite) lobbyUi.invite.text = inviteBlurb();
+        if (lobbyUi.howtoBody) lobbyUi.howtoBody.text = howToCopy(lobby.rules).join('\n\n');
 
         var readyLabel = (lobby.you && lobby.you.ready) ? 'CANCEL' : 'READY';
         var readyFill = (lobby.you && lobby.you.ready) ? '#1e8c4a' : '#2f6fed';
@@ -294,8 +438,13 @@ var LobbyState = {
         if (!status) {
             fill = '#9fb0c3';
             if (!lobby.connected) status = 'Connecting to the lobby…';
-            else if (lobby.you && lobby.you.host) status = 'You are the host. START GAME pulls everyone into the match.';
-            else status = 'Ready up. Anyone can start once every player is ready.';
+            else if (lobby.you && lobby.you.host && (!lobby.roster || lobby.roster.length < 2)) {
+                status = 'You are the only one here. START GAME and a practice painter joins you.';
+            } else if (lobby.you && lobby.you.host) {
+                status = 'You are the host. START GAME begins the match for everyone here.';
+            } else {
+                status = 'Press READY. Anyone can start once every player is ready.';
+            }
         }
         if (lobbyUi.status) {
             lobbyUi.status.text = status;

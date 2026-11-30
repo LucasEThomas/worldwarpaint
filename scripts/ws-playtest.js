@@ -201,6 +201,8 @@ async function play(base) {
     var adaSlot = started.players.find(function (player) { return player.id === adaWelcome.you.id; });
     var graceSlot = started.players.find(function (player) { return player.id === graceWelcome.you.id; });
     assert(adaSlot && adaSlot.spawn && graceSlot && graceSlot.spawn, 'match roster missing spawns');
+    assert(started.players.length === 2, 'two players should not gain a practice bot');
+    assert(!started.players.some(function (player) { return player.bot; }), 'practice bot joined a two-player match');
 
     var adaGame = await connect(wsUrl(base, '/game'));
     var graceGame = await connect(wsUrl(base, '/game'));
@@ -261,6 +263,39 @@ async function play(base) {
     await closeSocket(grace);
     await closeSocket(adaGame);
     await closeSocket(graceGame);
+
+    var solo = await connect(wsUrl(base, '/lobby'));
+    var soloWelcome = await waitFor(solo, function (message) {
+        return message.event === 'welcome' && message.you && message.you.id;
+    }, 3000, 'solo welcome');
+    solo.ws.send(JSON.stringify({ event: 'startMatch' }));
+    var soloStart = await waitFor(solo, function (message) {
+        return message.event === 'startMatch' && message.matchId;
+    }, 5000, 'solo match start');
+    assert(soloStart.players.length === 2, 'a one-player match should include a practice bot');
+    var bot = soloStart.players.find(function (player) { return player.bot; });
+    var human = soloStart.players.find(function (player) { return player.id === soloWelcome.you.id; });
+    assert(bot && bot.name === 'Practice Bot', 'practice bot missing from the solo roster');
+    assert(human && human.spawn, 'solo player missing a spawn');
+    assert(bot.clrName !== human.clrName, 'practice bot took the player color');
+
+    var soloGame = await connect(wsUrl(base, '/game'));
+    soloGame.ws.send(JSON.stringify({
+        event: 'initsyncClient',
+        playerID: human.id,
+        playerName: human.name,
+        playerClrName: human.clrName
+    }));
+    var soloInit = await waitFor(soloGame, function (message) {
+        return message.event === 'initsyncServer';
+    }, 5000, 'solo initsync');
+    assert((soloInit.players || []).some(function (player) { return player.id === bot.id; }), 'init sync missing the practice bot');
+    var botTower = await waitFor(soloGame, function (message) {
+        return message.event === 'sync-addUnit' && message.unit && message.unit.ownerId === bot.id;
+    }, 8000, 'practice bot tower');
+    assert(botTower.unit.type === 'sprinklerTower', 'practice bot built ' + (botTower.unit && botTower.unit.type));
+    await closeSocket(solo);
+    await closeSocket(soloGame);
 }
 
 async function main() {
