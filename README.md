@@ -4,6 +4,8 @@
 
 You build towers that spread your color across the map. The land you hold pays income, and you spend it to build further. The client is one Phaser 2 game (vendored 2.4.8 plus phaser-plugin-isometric): the lobby and the match are both Phaser states. Node 22 and Node 24 are the versions this tree is tested on (see `.nvmrc` and `engines`).
 
+The longer plan, a single-player campaign ladder beside this multiplayer mode, is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Setup
 
 Install [Node.js](https://nodejs.org/) 22 or newer, then from the repository root:
@@ -115,4 +117,4 @@ fly scale count 1 --ha=false
 
 ## Not in this version
 
-`ideas.txt` is still the wishlist: mobile units and heroes, extra towers, paint wells, decks of cards, and capture the flag. None of that is in the match.
+`ideas.txt` is the raw wishlist: mobile units and heroes, extra towers, paint wells, decks of cards, and capture the flag. None of that is in the match. [docs/ROADMAP.md](docs/ROADMAP.md) turns that list, and the campaign direction, into phases that keep this multiplayer mode working.
