@@ -17,6 +17,10 @@ if [ "$cmd" = "status" ]; then
 	printf '%s\n' "${FLYCTL_STATUS_MSG:-ok}"
 	exit "${FLYCTL_STATUS_CODE:-0}"
 fi
+if [ "$cmd" = "apps" ] && [ "$2" = "list" ]; then
+	printf '%s\n' "${FLYCTL_LIST_MSG:-listed}"
+	exit "${FLYCTL_LIST_CODE:-0}"
+fi
 if [ "$cmd" = "apps" ]; then
 	printf '%s\n' "${FLYCTL_CREATE_MSG:-created}"
 	exit "${FLYCTL_CREATE_CODE:-0}"
@@ -91,6 +95,8 @@ run_deploy() {
 		FLY_API_TOKEN="${FLY_API_TOKEN:-}" \
 		FLY_APP_NAME="${FLY_APP_NAME:-}" \
 		FLY_ORG="${FLY_ORG:-personal}" \
+		FLYCTL_LIST_MSG="${FLYCTL_LIST_MSG:-}" \
+		FLYCTL_LIST_CODE="${FLYCTL_LIST_CODE:-0}" \
 		FLYCTL_CREATE_MSG="${FLYCTL_CREATE_MSG:-}" \
 		FLYCTL_CREATE_CODE="${FLYCTL_CREATE_CODE:-0}" \
 		FLYCTL_STATUS_MSG="${FLYCTL_STATUS_MSG:-}" \
@@ -106,6 +112,8 @@ run_bootstrap() {
 		FLY_API_TOKEN="${FLY_API_TOKEN:-}" \
 		FLY_APP_NAME="${FLY_APP_NAME:-}" \
 		FLY_ORG="${FLY_ORG:-personal}" \
+		FLYCTL_LIST_MSG="${FLYCTL_LIST_MSG:-}" \
+		FLYCTL_LIST_CODE="${FLYCTL_LIST_CODE:-0}" \
 		FLYCTL_CREATE_MSG="${FLYCTL_CREATE_MSG:-}" \
 		FLYCTL_CREATE_CODE="${FLYCTL_CREATE_CODE:-0}" \
 		FLYCTL_STATUS_MSG="${FLYCTL_STATUS_MSG:-}" \
@@ -133,10 +141,12 @@ FLY_APP_NAME=""
 FLYCTL_CREATE_CODE=0
 FLYCTL_CREATE_MSG="New app created: worldwarpaint"
 assert_exit 0 run_deploy
+assert_log_contains "apps list --org personal"
 assert_log_contains "apps create worldwarpaint --org personal"
-assert_log_contains "deploy --remote-only --ha=false"
+assert_log_contains "status --app worldwarpaint"
+assert_log_contains "deploy --remote-only --ha=false --yes --wait-timeout 5m"
 
-# "already exists" continues into deploy without a status check.
+# "already exists" still deploys. Status is printed even when it cannot see the app yet.
 reset_log
 FLYCTL_CREATE_CODE=1
 FLYCTL_CREATE_MSG="Error: app worldwarpaint already exists"
@@ -144,8 +154,8 @@ FLYCTL_STATUS_CODE=1
 FLYCTL_STATUS_MSG='Error: Could not find App "worldwarpaint"'
 assert_exit 0 run_deploy
 assert_stdout_contains "already exists"
-assert_log_excludes "status --app worldwarpaint"
-assert_log_contains "deploy --remote-only --ha=false"
+assert_log_contains "status --app worldwarpaint"
+assert_log_contains "deploy --remote-only --ha=false --yes --wait-timeout 5m"
 
 # A taken name continues only when status shows the app is ours.
 reset_log
@@ -196,8 +206,8 @@ FLYCTL_STATUS_MSG='Error: Could not find App "worldwarpaint"'
 assert_exit 0 run_bootstrap
 assert_stdout_contains "already exists"
 assert_log_contains "apps create worldwarpaint --org personal"
-assert_log_excludes "status --app worldwarpaint"
-assert_log_contains "deploy --remote-only --ha=false"
+assert_log_contains "status --app worldwarpaint"
+assert_log_contains "deploy --remote-only --ha=false --yes --wait-timeout 5m"
 
 # A taken name continues only when status shows the app is ours.
 reset_log

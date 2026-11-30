@@ -37,9 +37,10 @@ jobs:
     name: Fly bootstrap
     needs: [test, image]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     concurrency:
       group: fly-deploy
-      cancel-in-progress: false
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - name: Require FLY_API_TOKEN
