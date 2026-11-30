@@ -34,10 +34,11 @@ Open the page in two browser windows. `127.0.0.1` works the same as `localhost`.
 ## How to play
 
 1. Type a name and pick a color. Each color can only be taken once. The first person in the lobby is the host.
-2. Click **READY** when you are set. **START GAME** begins a server-side match for everyone in the lobby. The host can start at any time. Anyone else can start once every player is ready.
-3. The match opens on your paint. Pick a tower on the left, then click your own color. A sprinkler costs $45. A sniper or a healer costs $90. You start with $100. The server refuses a tower you cannot afford or that is not standing on your paint.
-4. Owned land pays income, shown as `+$` per second. More paint, more income, more towers.
-5. The first player to own **30%** of the map wins. If nobody gets there, the player with the most paint when the **10 minute** clock runs out wins. A tie is a draw. **BACK TO LOBBY** returns you for a rematch.
+2. Share the page address to invite a friend. Click **READY** when you are set. **START GAME** begins a server-side match for everyone in the lobby. The host can start at any time, including alone: a practice painter joins a one-player match and builds sprinklers on its own paint. Anyone else can start once every player is ready.
+3. The first visit shows a short how-to. **GOT IT** dismisses it on that browser. **HOW TO PLAY** opens it again.
+4. The match opens on your paint. Pick a tower on the left, then click your own color. A green ghost can be built there. A red ghost cannot. A sprinkler costs $45 and spreads paint. A sniper costs $90 and shoots enemy towers. A healer costs $90 and repairs yours. You start with $100. The server refuses a tower you cannot afford or that is not standing on your paint. Drag the map, or use the arrow keys, to look around.
+5. Owned land pays income, shown as `+$` per second. More paint, more income, more towers. The scoreboard shows each player's territory against the **30%** goal, plus the match clock.
+6. The first player to own **30%** of the map wins. If nobody gets there, the player with the most paint when the **10 minute** clock runs out wins. A tie is a draw. The end screen says whether you won or lost. **PLAY AGAIN** returns you to the lobby for a rematch.
 
 `MATCH_DURATION_MS` and `WIN_TERRITORY_PERCENT` change the clock and the domination line. For example, a one-minute match:
 

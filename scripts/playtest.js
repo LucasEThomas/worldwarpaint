@@ -7,6 +7,7 @@
 
 var path = require('path');
 var fs = require('fs');
+var http = require('http');
 var spawn = require('child_process').spawn;
 var puppeteer = require('puppeteer-core');
 
@@ -77,10 +78,44 @@ async function clickPoint(page, sx, sy) {
     await page.mouse.click(x, y);
 }
 
+function waitForHealth(port, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+        var started = Date.now();
+        function attempt() {
+            var req = http.get({ hostname: '127.0.0.1', port: port, path: '/healthz', timeout: 1000 }, function (res) {
+                var body = '';
+                res.on('data', function (chunk) { body += chunk; });
+                res.on('end', function () {
+                    if (res.statusCode === 200 && body.trim() === 'ok') resolve();
+                    else retry();
+                });
+            });
+            req.on('error', retry);
+            req.on('timeout', function () { req.destroy(); retry(); });
+        }
+        function retry() {
+            if (Date.now() - started > timeoutMs) reject(new Error('timed out waiting for /healthz'));
+            else setTimeout(attempt, 200);
+        }
+        attempt();
+    });
+}
+
+async function dismissHowTo(page, shotPath) {
+    var open = await page.evaluate(function () {
+        return !!(window.__howto && window.__howto.open && window.__howto.dismiss);
+    }).catch(function () { return false; });
+    if (!open) return;
+    if (shotPath) await page.screenshot({ path: shotPath });
+    var box = await page.evaluate(function () { return window.__howto.dismiss; });
+    await clickGame(page, box);
+    await poll(page, function () { return !window.__howto; }, 5000);
+}
+
 async function setName(page, name) {
     await poll(page, function () {
         var input = document.getElementById('nameInput');
-        return !!(input && window.__lobby && __lobby.you && getComputedStyle(input).display !== 'none');
+        return !!(input && window.__lobby && __lobby.you);
     }, 15000);
     await page.evaluate(function (value) {
         var input = document.getElementById('nameInput');
@@ -91,7 +126,7 @@ async function setName(page, name) {
     }, name);
 }
 
-async function launchPage(browser, name, color) {
+async function launchPage(browser, name, color, howToShot) {
     var page = await browser.newPage();
     await page.evaluateOnNewDocument(function () {
         Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; } });
@@ -110,6 +145,7 @@ async function launchPage(browser, name, color) {
     await page.setViewport({ width: 1280, height: 720 });
     await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
     await setName(page, name);
+    await dismissHowTo(page, howToShot || null);
     var box = await page.evaluate(function (wanted) {
         return window.__lobby.boxes.colors[wanted];
     }, color);
@@ -178,7 +214,10 @@ async function placeTower(page, label) {
         var own = game.units.units.filter(function (unit) { return unit.ownerID === game.player.id; }).length;
         return { amount: game.money.amount, rate: game.money.rate, towers: own };
     });
-    await clickGame(page, { x: 5, y: 125, w: 50, h: 50 });
+    var towerButton = await page.evaluate(function () {
+        return (window.__towerButtons && window.__towerButtons[0]) || { x: 12, y: 94, w: 48, h: 48 };
+    });
+    await clickGame(page, towerButton);
     await sleep(200);
     // Aim with the page's own mouse events so Phaser sees canvas pixels, then place.
     await page.evaluate(function (spot) {
@@ -231,7 +270,7 @@ async function main() {
     fs.mkdirSync(OUT, { recursive: true });
     var server = spawn('npm', ['start'], {
         cwd: ROOT,
-        env: Object.assign({}, process.env, { MATCH_DURATION_MS: DURATION }),
+        env: Object.assign({}, process.env, { MATCH_DURATION_MS: DURATION, PORT: '8080' }),
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -242,11 +281,7 @@ async function main() {
     server.stderr.on('data', function (chunk) { process.stderr.write(chunk); });
 
     try {
-        await Promise.all([
-            waitFor(server.stdout, 'app server listening', 15000),
-            waitFor(server.stdout, 'lobby server listening', 15000),
-            waitFor(server.stdout, 'game server listening', 15000)
-        ]);
+        await waitForHealth(8080, 20000);
 
         var browser = await puppeteer.launch({
             executablePath: CHROME,
@@ -264,7 +299,7 @@ async function main() {
             ]
         });
 
-        var ada = await launchPage(browser, 'Ada', 'blue');
+        var ada = await launchPage(browser, 'Ada', 'blue', path.join(OUT, 'onboarding.png'));
         var bea = await launchPage(browser, 'Bea', 'red');
         await poll(ada, function () {
             var names = (__lobby.roster || []).map(function (player) { return player.name; });
@@ -298,8 +333,14 @@ async function main() {
         if (!(adaMoney.amount < adaMoney.before)) {
             throw new Error('expected the tower to debit Ada, got ' + JSON.stringify(adaMoney));
         }
+        await poll(ada, function () {
+            return !!(game.matchHud && game.matchHud.text.indexOf('goal') !== -1 && game.matchHud.text.indexOf('You') !== -1);
+        }, 10000);
+        await ada.screenshot({ path: path.join(OUT, 'hud.png') });
         await ada.screenshot({ path: path.join(OUT, 'mid-match.png') });
-        console.log('mid-match screenshot saved');
+        console.log('hud screenshot saved', await ada.evaluate(function () {
+            return { hud: game.matchHud && game.matchHud.text, hint: game.hudHint && game.hudHint.text, money: game.money && game.money.text && game.money.text.text };
+        }));
 
         await poll(ada, function () { return !!(window.__matchEnd && game.matchOver); }, 45000);
         await poll(bea, function () { return !!(window.__matchEnd && game.matchOver); }, 45000);

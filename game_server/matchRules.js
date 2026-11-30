@@ -13,7 +13,8 @@ function evaluateMatch(standings, elapsedMs, rules) {
             clr: s.clr,
             districts: districts,
             percent: percent,
-            connected: s.connected !== false
+            connected: s.connected !== false,
+            bot: !!s.bot
         };
     });
 

@@ -21,6 +21,14 @@ function resizeGame() {
     if (game.camera) game.camera.setSize(width, height);
     game.renderer.resize(width, height);
     if (game.state && game.state.current === 'Lobby' && LobbyState.layout) LobbyState.layout();
+    if (game.state && game.state.current === 'Play') {
+        if (game.matchOver && window.__matchEnd) {
+            clearEndScreen();
+            showEndScreen(window.__matchEnd);
+        } else if (typeof layoutMatchChrome === 'function') {
+            layoutMatchChrome();
+        }
+    }
 }
 
 function matchIdentity() {
@@ -60,6 +68,51 @@ function focusOnSpawn(spawn) {
     game.camera.y = Math.max(0, Math.min(maxY, y));
 }
 
+function playCue(kind) {
+    try {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        if (!game.audioCtx) game.audioCtx = new Ctx();
+        var ctx = game.audioCtx;
+        if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        var now = ctx.currentTime;
+        if (kind === 'ok') {
+            osc.frequency.value = 680;
+            gain.gain.setValueAtTime(0.04, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+            osc.start(now);
+            osc.stop(now + 0.09);
+        } else {
+            osc.type = 'square';
+            osc.frequency.value = 160;
+            gain.gain.setValueAtTime(0.025, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+            osc.start(now);
+            osc.stop(now + 0.11);
+        }
+    } catch (err) { /* audio is optional */ }
+}
+
+function flashPlacement(label) {
+    var pointer = game.input.activePointer;
+    var text = game.add.text(pointer.x, pointer.y - 16, label + ' placed', {
+        font: 'bold 16px Arial',
+        fill: '#b6ffcf',
+        stroke: '#000000',
+        strokeThickness: 4
+    });
+    text.anchor.setTo(0.5, 1);
+    text.fixedToCamera = true;
+    text.cameraOffset.setTo(pointer.x, pointer.y - 16);
+    game.time.events.add(520, function () {
+        if (text && text.destroy) text.destroy();
+    });
+}
+
 function showNotice(message) {
     if (!message) return;
     if (game.noticeText) game.noticeText.destroy();
@@ -96,42 +149,195 @@ function myStanding(standings) {
     return null;
 }
 
+function hudStandings() {
+    if (game.standings && game.standings.length) return game.standings;
+    var info = window.matchInfo;
+    if (!info || !info.players) return [];
+    return info.players.map(function (player) {
+        return {
+            id: player.id,
+            name: player.name,
+            percent: 0,
+            districts: 0,
+            bot: !!player.bot
+        };
+    });
+}
+
+function towerHint() {
+    var ability = game.hoverAbility || (game.gameInputs && game.gameInputs.selectedAbility);
+    if (!ability) return 'Select a tower on the left, then click your paint. Drag to look around.';
+    var cost = ability.onClickOptions ? ability.onClickOptions.cost : 0;
+    var name = (typeof TOWER_LABELS !== 'undefined' && TOWER_LABELS[ability.name]) || 'Tower';
+    var blurb = (typeof TOWER_BLURBS !== 'undefined' && TOWER_BLURBS[ability.name]) || 'build it on your paint';
+    var hint = name + ' $' + cost + ' ' + blurb + '. Click your paint. Esc cancels.';
+    if (game.gameInputs && game.gameInputs.selectedAbility === ability && game.gameInputs.previewOk === false) {
+        hint += ' Red ghost: not your paint, or you cannot afford it.';
+    } else if (game.gameInputs && game.gameInputs.selectedAbility === ability) {
+        hint += ' Green ghost: you can build here.';
+    }
+    return hint;
+}
+
+function createMatchHud() {
+    game.hudPanel = game.add.graphics(0, 0);
+    game.hudPanel.fixedToCamera = true;
+    game.hudBody = game.add.text(0, 0, '', {
+        font: '15px Arial',
+        fill: '#f4f7fb',
+        stroke: '#000000',
+        strokeThickness: 3
+    });
+    game.hudBody.fixedToCamera = true;
+    game.hudBody.lineSpacing = 3;
+    game.matchHud = game.hudBody;
+    game.hudHint = game.add.text(0, 0, '', {
+        font: '15px Arial',
+        fill: '#ffffff',
+        stroke: '#000000',
+        strokeThickness: 4,
+        align: 'center',
+        wordWrap: true
+    });
+    game.hudHint.anchor.setTo(0.5, 1);
+    game.hudHint.fixedToCamera = true;
+}
+
+function layoutMatchChrome() {
+    if (!game || !game.hudBody || !game.hudPanel) return;
+    var w = game.camera.width || window.innerWidth;
+    var h = game.camera.height || window.innerHeight;
+    var standings = hudStandings();
+    var rows = Math.max(standings.length, 1);
+    var narrow = w < 760;
+    var panelW = narrow ? Math.max(168, w - 16) : Math.min(300, Math.max(200, w * 0.28));
+    var panelX = narrow ? 8 : (w - panelW - 10);
+    var panelY = 8;
+    game.hudRows = rows;
+    game.hudW = w;
+
+    var goal = game.matchWinPercent || 30;
+    var mine = myStanding(standings);
+    var minePct = mine && typeof mine.percent === 'number' ? mine.percent : 0;
+    var frac = goal > 0 ? Math.max(0, Math.min(1, minePct / goal)) : 0;
+
+    var bodyTop = panelY + 8;
+    game.hudBody.cameraOffset.setTo(panelX + 10, bodyTop);
+    var bodyH = game.hudBody.height || ((1 + rows) * 22);
+    var moneyY = bodyTop + bodyH + 6;
+    var moneyH = 18;
+    if (game.money && game.money.text) {
+        game.money.text.anchor.setTo(0, 0);
+        game.money.text.fixedToCamera = true;
+        game.money.text.cameraOffset.setTo(panelX + 10, moneyY);
+        moneyH = game.money.text.height || 18;
+    }
+    var barX = panelX + 10;
+    var barW = panelW - 20;
+    var barY = moneyY + moneyH + 8;
+    var panelH = (barY - panelY) + 16;
+
+    var panel = game.hudPanel;
+    panel.clear();
+    panel.beginFill(0x0e1520, 0.84);
+    panel.drawRect(panelX, panelY, panelW, panelH);
+    panel.endFill();
+    panel.lineStyle(2, 0xf2d48a, 0.95);
+    panel.drawRect(panelX, panelY, panelW, panelH);
+    panel.lineStyle(0, 0x000000, 0);
+    panel.beginFill(0x5c7190, 1);
+    panel.drawRect(barX, barY, barW, 8);
+    panel.endFill();
+    if (frac > 0) {
+        panel.beginFill(0x3ddc97, 1);
+        panel.drawRect(barX, barY, Math.max(2, barW * frac), 8);
+        panel.endFill();
+    }
+    if (game.hudBody.bringToTop) game.hudBody.bringToTop();
+    if (game.money && game.money.text && game.money.text.bringToTop) game.money.text.bringToTop();
+    if (game.hudHint && game.hudHint.bringToTop) game.hudHint.bringToTop();
+    if (game.hudHint) {
+        game.hudHint.wordWrapWidth = Math.min(680, w - 24);
+        game.hudHint.cameraOffset.setTo(w / 2, h - 8);
+    }
+    var buttonY = narrow ? (panelY + panelH + 40) : 118;
+    if (game.gameInputs && game.gameInputs.layout) {
+        game.gameInputs.buttonY = buttonY;
+        game.gameInputs.layout(buttonY);
+    }
+}
+
 function updateMatchHud() {
-    if (!game.matchHud) return;
+    if (!game.hudBody || game.matchOver) return;
     var left = game.matchDurationMs || 0;
     if (game.timeLeftMs != null && game.timeLeftAt) {
         left = game.timeLeftMs - (Date.now() - game.timeLeftAt);
     } else if (game.matchEndsAt) {
         left = game.matchEndsAt - Date.now();
     }
-    var mine = myStanding(game.standings);
-    var leader = (game.standings || []).slice().sort(function (a, b) { return b.districts - a.districts; })[0];
-    var mineText = mine ? (mine.percent.toFixed(1) + '%') : '0%';
-    var leadText = leader ? (leader.name + ' ' + leader.percent.toFixed(1) + '%') : '—';
-    game.matchHud.text = formatClock(left) + '    you ' + mineText + '    lead ' + leadText;
+    var goal = game.matchWinPercent || 30;
+    var standings = hudStandings().slice().sort(function (a, b) {
+        return (b.districts || 0) - (a.districts || 0);
+    });
+    var lines = [formatClock(left) + ' left     goal ' + goal + '%'];
+    if (!standings.length) lines.push('You  0.0%');
+    standings.forEach(function (row) {
+        var who = (game.player && row.id === game.player.id) ? 'You' : (row.name || 'Painter');
+        var pct = (typeof row.percent === 'number') ? row.percent : 0;
+        lines.push(who + '  ' + pct.toFixed(1) + '%');
+    });
+    game.hudBody.text = lines.join('\n');
+    if (game.hudHint) game.hudHint.text = towerHint();
+    layoutMatchChrome();
+}
+
+function clearEndScreen() {
+    if (game.endUi) {
+        game.endUi.forEach(function (obj) {
+            if (obj && obj.destroy) obj.destroy();
+        });
+    }
+    game.endUi = [];
 }
 
 function showEndScreen(data) {
+    clearEndScreen();
     game.matchOver = true;
+    if (game.hudPanel) game.hudPanel.visible = false;
+    if (game.hudBody) game.hudBody.visible = false;
+    if (game.hudHint) game.hudHint.visible = false;
+    if (game.money && game.money.text) game.money.text.visible = false;
+    if (game.gameInputs) {
+        game.gameInputs.buttons.forEach(function (button) { button.visible = false; });
+        game.gameInputs.labels.forEach(function (label) { label.visible = false; });
+        game.gameInputs.costs.forEach(function (label) { label.visible = false; });
+    }
     if (typeof setBetweenMatchesAd === 'function') setBetweenMatchesAd(true);
-    if (game.gameInputs && game.gameInputs.abilityCursor) {
+    if (game.gameInputs && game.gameInputs.clearCursor) game.gameInputs.clearCursor();
+    else if (game.gameInputs && game.gameInputs.abilityCursor) {
         game.gameInputs.abilityCursor.destroy();
         game.gameInputs.abilityCursor = null;
     }
 
+    function track(obj) {
+        game.endUi.push(obj);
+        return obj;
+    }
+
     var w = game.camera.width;
     var h = game.camera.height;
-    var dim = game.add.graphics(0, 0);
+    var dim = track(game.add.graphics(0, 0));
     dim.fixedToCamera = true;
     dim.beginFill(0x070b10, 0.78);
     dim.drawRect(0, 0, w, h);
     dim.endFill();
 
-    var cardW = Math.min(560, w - 40);
-    var cardH = Math.min(460, h - 40);
+    var standings = (data.standings || []).slice().sort(function (a, b) { return b.districts - a.districts; });
+    var cardW = Math.min(560, w - 32);
+    var cardH = Math.min(h - 24, 230 + standings.length * 26);
     var cardX = Math.round((w - cardW) / 2);
     var cardY = Math.round((h - cardH) / 2);
-    var card = game.add.graphics(0, 0);
+    var card = track(game.add.graphics(0, 0));
     card.fixedToCamera = true;
     card.beginFill(0x1b2838, 1);
     card.drawRect(cardX, cardY, cardW, cardH);
@@ -139,42 +345,55 @@ function showEndScreen(data) {
     card.lineStyle(4, 0xf2d48a, 1);
     card.drawRect(cardX, cardY, cardW, cardH);
 
-    var title;
-    if (data.draw) title = 'DRAW';
-    else if (data.reason === 'domination') title = (data.winner.name + ' paints the world').toUpperCase();
-    else title = (data.winner ? data.winner.name : 'Someone') + ' holds the map';
-
-    var titleText = game.add.text(w / 2, cardY + 28, title, {
-        font: 'bold 28px Arial',
-        fill: '#f2d48a',
+    var youId = game.player && game.player.id;
+    var youWin = !!(data.winner && youId && data.winner.id === youId);
+    var title = data.draw ? 'DRAW' : (youWin ? 'YOU WIN' : 'YOU LOSE');
+    var titleFill = data.draw ? '#f2d48a' : (youWin ? '#9dffb0' : '#ff8d7a');
+    var titleText = track(game.add.text(w / 2, cardY + 22, title, {
+        font: 'bold 36px Arial',
+        fill: titleFill,
         align: 'center',
         wordWrap: true,
         wordWrapWidth: cardW - 40
-    });
+    }));
     titleText.anchor.setTo(0.5, 0);
     titleText.fixedToCamera = true;
 
-    var reason = data.reason === 'domination'
-        ? 'First to ' + data.winPercent + '% of the map.'
-        : 'Most paint when the clock ran out.';
+    var reason;
     if (data.draw) reason = 'Even paint when the clock ran out.';
-    var reasonText = game.add.text(w / 2, cardY + 78, reason, {
+    else if (data.reason === 'domination') reason = (data.winner ? data.winner.name : 'Someone') + ' reached ' + data.winPercent + '% of the map.';
+    else reason = (data.winner ? data.winner.name : 'Someone') + ' had the most paint when time ran out.';
+    var reasonText = track(game.add.text(w / 2, cardY + 72, reason, {
         font: '16px Arial',
         fill: '#c5d4e4',
         align: 'center',
         wordWrap: true,
         wordWrapWidth: cardW - 48
-    });
+    }));
     reasonText.anchor.setTo(0.5, 0);
     reasonText.fixedToCamera = true;
 
-    var standings = (data.standings || []).slice().sort(function (a, b) { return b.districts - a.districts; });
+    var mine = null;
+    for (var s = 0; s < standings.length; s++) {
+        if (standings[s].id === youId) mine = standings[s];
+    }
+    var yours = mine
+        ? ('You painted ' + mine.percent.toFixed(1) + '%    goal ' + data.winPercent + '%')
+        : ('Goal ' + data.winPercent + '%');
+    var yoursText = track(game.add.text(w / 2, cardY + 104, yours, {
+        font: 'bold 16px Arial',
+        fill: '#f4f7fb',
+        align: 'center'
+    }));
+    yoursText.anchor.setTo(0.5, 0);
+    yoursText.fixedToCamera = true;
+
     standings.forEach(function (row, index) {
         var line = (index + 1) + '.  ' + row.name + '   ' + row.clrName + '   ' + row.percent.toFixed(1) + '%';
-        var text = game.add.text(w / 2, cardY + 120 + index * 26, line, {
+        var text = track(game.add.text(w / 2, cardY + 140 + index * 26, line, {
             font: '18px Arial',
             fill: data.winner && row.id === data.winner.id ? '#ffe08a' : '#e8eef7'
-        });
+        }));
         text.anchor.setTo(0.5, 0);
         text.fixedToCamera = true;
     });
@@ -182,7 +401,7 @@ function showEndScreen(data) {
     var bw = 220;
     var bh = 48;
     var bx = Math.round((w - bw) / 2);
-    var by = cardY + cardH - 72;
+    var by = cardY + cardH - 68;
     var bmd = game.add.bitmapData(bw, bh);
     var ctx = bmd.ctx;
     ctx.fillStyle = '#d3542f';
@@ -191,9 +410,9 @@ function showEndScreen(data) {
     ctx.font = 'bold 16px Arial';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('BACK TO LOBBY', bw / 2, bh / 2);
+    ctx.fillText('PLAY AGAIN', bw / 2, bh / 2);
     bmd.dirty = true;
-    var button = bmd.addToWorld(0, 0);
+    var button = track(bmd.addToWorld(0, 0));
     button.fixedToCamera = true;
     button.cameraOffset.setTo(bx, by);
     button.inputEnabled = true;
@@ -306,17 +525,11 @@ var PlayState = {
         game.units = new UnitsManager();
         game.airEffects = new AirEffectsManager(game);
         game.gameInputs = new GameInputs(abilities);
+        createMatchHud();
         game.money = new moneyManager();
-
-        game.matchHud = game.add.text(16, game.camera.height - 28, '', {
-            font: '16px Arial',
-            fill: '#ffffff',
-            stroke: '#000000',
-            strokeThickness: 3
-        });
-        game.matchHud.fixedToCamera = true;
         game.matchDurationMs = window.matchInfo && window.matchInfo.durationMs;
         game.matchWinPercent = window.matchInfo && window.matchInfo.winPercent;
+        layoutMatchChrome();
 
         game.gameServer = new gameServer();
     },
@@ -331,9 +544,6 @@ var PlayState = {
 
     render: function () {
         if (!game.gameBoardLayer) return;
-        var rect = new Phaser.Rectangle(game.camera.x + (game.camera.width / 2) - 160, game.camera.y + 12, 340, 30);
-        game.debug.geom(rect, 'rgba(55,55,55,1)');
-        game.debug.text('fps:' + (game.time.fps || '--') + ' x:' + Math.round(game.camera.x) + ' y:' + Math.round(game.camera.y), (game.camera.width / 2) - 150, 32);
         game.gameBoardLayer.render();
     },
 
