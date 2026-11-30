@@ -82,6 +82,15 @@ Each phase is meant to deploy on its own to the live site, with multiplayer stil
 
 ### P1 — Campaign shell, three maps, two objectives, pigment
 
+Shipped:
+
+- [x] **CAMPAIGN** in the lobby, and the ladder returns you there
+- [x] Three maps, rising pigment, later maps locked until the previous one is cleared
+- [x] Percent before time (`The First Drip` at 3%, `Patio Rival` at 8%)
+- [x] Capture the flag (`Can on the Hill`), which saves a Stamp unlock
+- [x] Pigment in `localStorage` (`wwp-campaign`), including a smaller consolation on a loss
+- [x] The run is the shared sim in the browser. The lobby match still uses `/game`
+
 A **CAMPAIGN** button in the lobby opens a ladder. Three maps run locally with the three current towers.
 
 Objectives:
@@ -132,9 +141,9 @@ Names are seeds. Costs and percents get tuned when a phase is built. Rewards get
 
 | Map | Phase | Objective | Pressure | Reward |
 | --- | --- | --- | --- | --- |
-| Drip | P1 | 15% before 4 min | None | 10 pigment |
-| Rival Patio | P1 | 25% before 6 min | Practice painter | 25 pigment |
-| Flag on the Hill | P1 | Hold the flag spot | Practice painter | 40 pigment, unlocks Stamp |
+| The First Drip | P1 | 3% before 3 min | None. The tutorial | 10 pigment |
+| Patio Rival | P1 | 8% before 6 min | Practice painter | 25 pigment |
+| Can on the Hill | P1 | Hold the flag 8 seconds | Practice painter | 40 pigment, unlocks Stamp |
 | Well Row | P2 | Hold 2 paint wells until 20% | Wells plus a painter | 60 pigment |
 | Smudge Alley | P3 | 20% before 6 min | Smudges that paint the wrong color | 80 pigment |
 | Vacuum Day | P3 | Keep at least 10% for 3 min | Slugs that eat paint | 100 pigment |

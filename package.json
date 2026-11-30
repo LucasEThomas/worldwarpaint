@@ -16,7 +16,7 @@
     "build": "vite build",
     "start:app": "node scripts/start.js",
     "start:game": "node scripts/start.js",
-    "test": "npm run build && node --check scripts/start.js && node --check scripts/dev.js && node --check scripts/server.js && node --check app_server/app_server.js && node --check app_server/Room.js && node --check game_server/game_server.js && node --check shared/sim/Game.js && node --check shared/sim/Bot.js && node --check shared/sim/content.js && node --check client/src/game.js && node --check client/src/lobby.js && node --check client/src/gameServer.js && node --test test/*.test.js && bash scripts/test-fly-ci.sh && node scripts/ws-playtest.js"
+    "test": "npm run build && node --check scripts/start.js && node --check scripts/dev.js && node --check scripts/server.js && node --check app_server/app_server.js && node --check app_server/Room.js && node --check game_server/game_server.js && node --check shared/sim/Game.js && node --check shared/sim/Bot.js && node --check shared/sim/content.js && node --check shared/sim/campaign.js && node --check client/src/game.js && node --check client/src/lobby.js && node --check client/src/gameServer.js && node --check client/src/campaign.js && node --test test/*.test.js && bash scripts/test-fly-ci.sh && node scripts/ws-playtest.js"
   },
   "devDependencies": {
     "vite": "^8.4.0"

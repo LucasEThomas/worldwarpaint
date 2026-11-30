@@ -342,7 +342,26 @@ var LobbyState = {
         lobbyUi.startSprite.events.onInputDown.add(requestStart);
         lobbyUi.root.add(lobbyUi.startSprite);
 
-        lobbyUi.listHeader = game.add.text(cx, buttonY + 72, 'PLAYERS', {
+        var campaignW = 412;
+        var campaignH = 44;
+        lobby.boxes.campaign = {
+            x: cx - Math.round(campaignW / 2),
+            y: buttonY + 60,
+            w: campaignW,
+            h: campaignH
+        };
+        lobbyUi.campaignBmd = game.add.bitmapData(campaignW, campaignH);
+        paintButton(lobbyUi.campaignBmd, 'CAMPAIGN', '#1e8c4a');
+        lobbyUi.campaignSprite = lobbyUi.campaignBmd.addToWorld(lobby.boxes.campaign.x, lobby.boxes.campaign.y);
+        lobbyUi.campaignSprite.inputEnabled = true;
+        lobbyUi.campaignSprite.input.useHandCursor = true;
+        lobbyUi.campaignSprite.events.onInputDown.add(function () {
+            if (window.openCampaign) window.openCampaign();
+        });
+        lobbyUi.root.add(lobbyUi.campaignSprite);
+        window.__campaignButton = lobby.boxes.campaign;
+
+        lobbyUi.listHeader = game.add.text(cx, buttonY + 118, 'PLAYERS', {
             font: 'bold 14px Arial',
             fill: '#8ea0b5'
         });
@@ -352,7 +371,7 @@ var LobbyState = {
         lobbyUi.list = game.add.group();
         lobbyUi.root.add(lobbyUi.list);
         lobby.boxes.listX = cx - 250;
-        lobby.boxes.listY = buttonY + 98;
+        lobby.boxes.listY = buttonY + 144;
 
         lobbyUi.status = game.add.text(cx, Math.min(h - 36, lobby.boxes.listY + 8 * 32 + 12), '', {
             font: '16px Arial',

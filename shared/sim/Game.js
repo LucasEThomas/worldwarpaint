@@ -6,6 +6,7 @@ import { Bank } from './Bank.js';
 import PaintColors from '../colors.js';
 import { rules } from './rules.js';
 import { evaluateMatch } from './matchRules.js';
+import { evaluateCampaign, stepFlagHold, claimDisc } from './campaign.js';
 import { PracticeBot, BOT_NAME } from './Bot.js';
 import { TOWERS } from './content.js';
 import { randomId } from './randomId.js';
@@ -40,17 +41,23 @@ class Game {
         };
     }
 
-    begin(players) {
+    begin(players, options) {
+        options = options || {};
+        // Copy so a campaign clock cannot leak into the next multiplayer match.
+        this.rules = Object.assign({}, rules, options.rules || {});
+        this.campaignMap = options.campaignMap || null;
+        this.campaignYouId = options.youId || (players && players[0] && players[0].id) || null;
+        this.flagHeldMs = 0;
         if (!Array.isArray(players) || players.length < 1) {
             return { ok: false, error: 'Need at least one player.' };
         }
-        if (players.length > rules.MAX_PLAYERS) {
-            return { ok: false, error: 'This match only seats ' + rules.MAX_PLAYERS + ' players.' };
+        if (players.length > this.rules.MAX_PLAYERS) {
+            return { ok: false, error: 'This match only seats ' + this.rules.MAX_PLAYERS + ' players.' };
         }
 
         var incoming = players.map(function (src) { return src; });
         // A lone visitor still gets a match: a practice painter takes the other base.
-        if (incoming.length === 1) {
+        if (incoming.length === 1 && options.practiceBot !== false) {
             var taken = [];
             if (incoming[0] && incoming[0].clrName) taken.push(incoming[0].clrName);
             incoming.push({
@@ -71,7 +78,7 @@ class Game {
             }
             used.push(clrName);
             var color = PaintColors.byName[clrName];
-            var spawn = rules.SPAWNS[index % rules.SPAWNS.length];
+            var spawn = (src && src.spawn) ? src.spawn : self.rules.SPAWNS[index % self.rules.SPAWNS.length];
             var name = String((src && src.name) || 'Painter').trim().slice(0, 16) || 'Painter';
             self.roster.push({
                 id: String(src.id),
@@ -96,7 +103,7 @@ class Game {
             } catch (err) {
                 console.error('game loop error:', err);
             }
-        }, rules.TICK_MS);
+        }, this.rules.TICK_MS);
 
         return {
             ok: true,
@@ -112,10 +119,10 @@ class Game {
                     bot: !!slot.bot
                 };
             }),
-            durationMs: rules.MATCH_DURATION_MS,
-            winPercent: rules.WIN_TERRITORY_PERCENT,
-            towerCosts: rules.TOWER_COSTS,
-            startingMoney: rules.STARTING_MONEY
+            durationMs: this.rules.MATCH_DURATION_MS,
+            winPercent: this.rules.WIN_TERRITORY_PERCENT,
+            towerCosts: this.rules.TOWER_COSTS,
+            startingMoney: this.rules.STARTING_MONEY
         };
     }
 
@@ -374,7 +381,9 @@ class Game {
             timeLeftMs: timeLeftMs,
             durationMs: this.rules.MATCH_DURATION_MS,
             winPercent: this.rules.WIN_TERRITORY_PERCENT,
-            standings: this.standings()
+            standings: this.standings(),
+            flagHeldMs: this.flagHeldMs || 0,
+            flagHoldMs: this.campaignMap && this.campaignMap.flag ? this.campaignMap.flag.holdMs : 0
         };
         this.players.forEach(function (player) { player.syncMatchStatus(payload); });
     }
@@ -393,7 +402,9 @@ class Game {
                 percent: result.winner.percent
             } : null,
             standings: result.standings,
-            winPercent: this.rules.WIN_TERRITORY_PERCENT
+            winPercent: this.rules.WIN_TERRITORY_PERCENT,
+            won: !!result.won,
+            campaign: !!result.campaign
         };
         this.players.forEach(function (player) { player.syncMatchEnd(payload); });
     }
@@ -406,7 +417,37 @@ class Game {
         this.bank.transmitBankStatements();
         for (var b = 0; b < this.bots.length; b++) this.bots[b].tick();
 
-        if (this.startedAt) {
+        if (this.startedAt && this.campaignMap) {
+            var map = this.campaignMap;
+            if (map.objective === 'capture_flag' && map.flag) {
+                var slot = this.rosterById[this.campaignYouId];
+                var owned = !!(slot && this.censusData.playerOwns(map.flag.x, map.flag.y, slot.clrName));
+                var stepped = stepFlagHold(this.flagHeldMs, owned, this.rules.TICK_MS, map.flag.holdMs);
+                this.flagHeldMs = stepped.heldMs;
+            }
+            var youStanding = null;
+            var rosterStandings = this.standings();
+            for (var s = 0; s < rosterStandings.length; s++) {
+                if (rosterStandings[s].id === this.campaignYouId) youStanding = rosterStandings[s];
+            }
+            var verdict = evaluateCampaign(map, {
+                elapsedMs: Date.now() - this.startedAt,
+                percent: youStanding ? youStanding.percent : 0,
+                flagHeldMs: this.flagHeldMs
+            });
+            if (!verdict.pending) {
+                this.endMatch({
+                    over: true,
+                    reason: verdict.reason,
+                    draw: false,
+                    winner: verdict.won ? youStanding : null,
+                    standings: rosterStandings,
+                    won: verdict.won,
+                    campaign: true
+                });
+                return;
+            }
+        } else if (this.startedAt) {
             var elapsed = Date.now() - this.startedAt;
             var result = evaluateMatch(this.standings(), elapsed, this.rules);
             if (result.over) {
@@ -432,8 +473,18 @@ class Game {
 
     generateScheduleItemEvents(time) {
         var events = [];
+        var self = this;
         this.units.forEach(function (unit) {
-            events.push.apply(events, unit.generateEvents(time));
+            var produced = unit.generateEvents(time);
+            if (self.campaignMap) {
+                produced.forEach(function (event) {
+                    if (!event || (event.type !== 'sprinkle' && event.type !== 'manualSplatter')) return;
+                    var slot = self.rosterById[event.ownerId];
+                    if (!slot) return;
+                    claimDisc(self.censusData, slot.clrName, event.x, event.y, event.radius || 32, 48);
+                });
+            }
+            events.push.apply(events, produced);
         });
         return events;
     }
