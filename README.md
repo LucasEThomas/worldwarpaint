@@ -104,7 +104,7 @@ fly deploy --ha=false
 
 The test workflow runs `npm test` on Node 22 and Node 24, builds the image once, and plays two headless clients against it. On a push to `master`, after those pass, it deploys.
 
-That deploy does nothing when `FLY_API_TOKEN` is unset. When the secret is set, it creates `worldwarpaint` in the `personal` org if this token does not already have that app, then deploys one Machine.
+That deploy does nothing when `FLY_API_TOKEN` is unset. When the secret is set, it creates `worldwarpaint` in the `personal` org if this token does not already have that app, then deploys one Machine. flyctl is non-interactive (`--yes`, `--wait-timeout 5m`), and the deploy job stops after 15 minutes so a hung builder cannot sit there.
 
 If a Machine was ever scaled up, put it back to one before the next match:
 
