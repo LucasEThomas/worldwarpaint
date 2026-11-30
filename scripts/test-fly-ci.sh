@@ -89,6 +89,10 @@ run_deploy() {
 		PATH="$tmp:$PATH" \
 		FLYCTL_LOG="$log" \
 		FLY_API_TOKEN="${FLY_API_TOKEN:-}" \
+		FLY_APP_NAME="${FLY_APP_NAME:-}" \
+		FLY_ORG="${FLY_ORG:-personal}" \
+		FLYCTL_CREATE_MSG="${FLYCTL_CREATE_MSG:-}" \
+		FLYCTL_CREATE_CODE="${FLYCTL_CREATE_CODE:-0}" \
 		FLYCTL_STATUS_MSG="${FLYCTL_STATUS_MSG:-}" \
 		FLYCTL_STATUS_CODE="${FLYCTL_STATUS_CODE:-0}" \
 		FLYCTL_DEPLOY_CODE="${FLYCTL_DEPLOY_CODE:-0}" \
@@ -122,29 +126,54 @@ if [ -s "$log" ]; then
 	exit 1
 fi
 
-# Deploy skips cleanly when the app does not exist yet.
+# A missing app is created, then deployed as one Machine.
 reset_log
 FLY_API_TOKEN="test-token"
-FLYCTL_STATUS_CODE=1
-FLYCTL_STATUS_MSG='Error: failed to get app: Could not find App "worldwarpaint"'
+FLY_APP_NAME=""
+FLYCTL_CREATE_CODE=0
+FLYCTL_CREATE_MSG="New app created: worldwarpaint"
 assert_exit 0 run_deploy
-assert_stdout_contains "does not exist yet"
+assert_log_contains "apps create worldwarpaint --org personal"
+assert_log_contains "deploy --remote-only --ha=false"
+
+# "already exists" continues into deploy without a status check.
+reset_log
+FLYCTL_CREATE_CODE=1
+FLYCTL_CREATE_MSG="Error: app worldwarpaint already exists"
+FLYCTL_STATUS_CODE=1
+FLYCTL_STATUS_MSG='Error: Could not find App "worldwarpaint"'
+assert_exit 0 run_deploy
+assert_stdout_contains "already exists"
+assert_log_excludes "status --app worldwarpaint"
+assert_log_contains "deploy --remote-only --ha=false"
+
+# A taken name continues only when status shows the app is ours.
+reset_log
+FLYCTL_CREATE_CODE=1
+FLYCTL_CREATE_MSG="Error: Validation failed: Name has already been taken"
+FLYCTL_STATUS_CODE=0
+FLYCTL_STATUS_MSG="running"
+assert_exit 0 run_deploy
+assert_log_contains "status --app worldwarpaint"
+assert_log_contains "deploy --remote-only --ha=false"
+
+# A globally taken name that status cannot see fails, and does not deploy.
+reset_log
+FLYCTL_CREATE_CODE=1
+FLYCTL_CREATE_MSG="Error: name not available"
+FLYCTL_STATUS_CODE=1
+FLYCTL_STATUS_MSG='Error: Could not find App "worldwarpaint"'
+assert_exit 1 run_deploy
+assert_stderr_contains "FLY_APP_NAME"
 assert_log_contains "status --app worldwarpaint"
 assert_log_excludes "deploy --remote-only --ha=false"
 
 # A real flyctl failure (auth, network) still fails the job.
 reset_log
-FLYCTL_STATUS_CODE=1
-FLYCTL_STATUS_MSG="Error: unauthorized"
+FLYCTL_CREATE_CODE=1
+FLYCTL_CREATE_MSG="Error: unauthorized"
 assert_exit 1 run_deploy
 assert_log_excludes "deploy --remote-only --ha=false"
-
-# When the app exists, deploy once, with a single Machine.
-reset_log
-FLYCTL_STATUS_CODE=0
-FLYCTL_STATUS_MSG="running"
-assert_exit 0 run_deploy
-assert_log_contains "deploy --remote-only --ha=false"
 
 # Bootstrap refuses to run without the token.
 reset_log
