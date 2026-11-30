@@ -98,3 +98,63 @@ export const MAPS = {
 export function towerList() {
     return Object.keys(TOWERS).map(function (id) { return TOWERS[id]; });
 }
+
+// Single-player ladder. The multiplayer map above is not one of these.
+export const CAMPAIGN_MAPS = [
+    {
+        id: 'drip',
+        name: 'The First Drip',
+        blurb: 'A polite puddle. Nudge it to 3% before the clock gets bored.',
+        objective: 'percent_before_time',
+        goalPercent: 3,
+        durationMs: 3 * 60 * 1000,
+        practiceBot: false,
+        spawn: { x: 576, y: 672 },
+        reward: { pigment: 10 },
+        consolation: { pigment: 2 },
+        tutorial: true,
+        winTitle: 'A respectable drip',
+        loseTitle: 'The puddle stayed shy',
+        hints: {
+            place: 'This color is yours, and it pays you. Pick Sprinkler ($45), then click your paint.',
+            grow: 'The sprinkler flings paint outward. Reach 3% before the clock runs out.'
+        }
+    },
+    {
+        id: 'patio',
+        name: 'Patio Rival',
+        blurb: 'Someone else brought a sprinkler. Reach 8% anyway.',
+        objective: 'percent_before_time',
+        goalPercent: 8,
+        durationMs: 6 * 60 * 1000,
+        practiceBot: true,
+        spawn: { x: 576, y: 672 },
+        reward: { pigment: 25 },
+        consolation: { pigment: 4 },
+        winTitle: 'The patio is yours',
+        loseTitle: 'The rival kept the patio',
+        hints: {
+            place: 'A practice painter is on the other base. Sprinklers spread faster than staring.',
+            grow: 'Reach 8% before the clock. Their paint does not count as yours.'
+        }
+    },
+    {
+        id: 'flag',
+        name: 'Can on the Hill',
+        blurb: 'A flag with ambitions. Paint it and hold it for 8 seconds.',
+        objective: 'capture_flag',
+        goalPercent: 0,
+        durationMs: 8 * 60 * 1000,
+        practiceBot: true,
+        spawn: { x: 576, y: 672 },
+        flag: { x: 576, y: 920, holdMs: 8000 },
+        reward: { pigment: 40, unlocks: ['stamp'] },
+        consolation: { pigment: 6 },
+        winTitle: 'The can salutes you',
+        loseTitle: 'The flag stayed unimpressed',
+        hints: {
+            place: 'The gold FLAG is just south of your paint. Sprinkle toward it.',
+            grow: 'Hold that flag for 8 seconds. If it flips color, the timer starts over.'
+        }
+    }
+];

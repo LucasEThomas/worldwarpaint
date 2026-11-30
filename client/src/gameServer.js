@@ -1,8 +1,17 @@
 import { game } from './state.js';
 import { sameOriginWebSocket } from './utility.js';
-import { showNotice, focusOnSpawn } from './game.js';
+import { showNotice, focusOnSpawn, showEndScreen } from './game.js';
 class gameServer {
-    constructor() {
+    constructor(transport) {
+        game.units.onUnitKilled = (id) => this.destroyTower(id);
+        if (transport) {
+            this.ws = transport;
+            this.ws.onmessage = (e) => this.serverMessage(e);
+            this.ws.onclose = function () {};
+            transport.start();
+            this.initialSync();
+            return;
+        }
         this.ws = new WebSocket(sameOriginWebSocket('/game'));
         this.ws.onopen = () => this.initialSync();
         this.ws.onmessage = (e) => this.serverMessage(e);
@@ -11,8 +20,6 @@ class gameServer {
                 showNotice('Disconnected from the match.');
             }
         };
-
-        game.units.onUnitKilled = (id) => this.destroyTower(id);
     }
 
     initialSync() {
@@ -65,9 +72,12 @@ class gameServer {
             game.timeLeftAt = Date.now();
             game.standings = data.standings || [];
             if (typeof data.winPercent === 'number') game.matchWinPercent = data.winPercent;
+            if (typeof data.flagHeldMs === 'number') game.flagHeldMs = data.flagHeldMs;
+            if (typeof data.flagHoldMs === 'number') game.flagHoldMs = data.flagHoldMs;
         } else if (data.event === 'matchEnd') {
             game.standings = data.standings || game.standings;
-            showEndScreen(data);
+            if (window.campaignRun && window.showCampaignResult) window.showCampaignResult(data);
+            else showEndScreen(data);
         } else if (data.event === 'matchClosed') {
             showNotice(data.message || 'The match is closed.');
         }

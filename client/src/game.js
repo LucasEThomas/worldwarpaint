@@ -11,6 +11,7 @@ import { abilities } from './abilities.js';
 import { moneyManager } from './money.js';
 import { gameServer } from './gameServer.js';
 import { LobbyState, connectLobby, setBetweenMatchesAd } from './lobby.js';
+import { CampaignState, createCampaignTransport, campaignHintText, placeFlagMarker } from './campaign.js';
 function ensureIso() {
     if (!game.iso) {
         game.plugins.add(new Phaser.Plugin.Isometric(game, undefined, Phaser.Plugin.Isometric.ISOMETRIC));
@@ -173,7 +174,17 @@ function hudStandings() {
 
 function towerHint() {
     var ability = game.hoverAbility || (game.gameInputs && game.gameInputs.selectedAbility);
-    if (!ability) return 'Select a tower on the left, then click your paint. Drag to look around.';
+    if (!ability) {
+        if (window.campaignRun) {
+            var placed = 0;
+            if (game.units && game.units.units && game.player) {
+                placed = game.units.units.filter(function (unit) { return unit.ownerID === game.player.id; }).length;
+            }
+            var campaignLine = campaignHintText(window.campaignRun.map, placed);
+            if (campaignLine) return campaignLine;
+        }
+        return 'Select a tower on the left, then click your paint. Drag to look around.';
+    }
     var cost = ability.onClickOptions ? ability.onClickOptions.cost : 0;
     var name = ability.label || 'Tower';
     var blurb = ability.blurb || 'build it on your paint';
@@ -282,17 +293,22 @@ function updateMatchHud() {
     } else if (game.matchEndsAt) {
         left = game.matchEndsAt - Date.now();
     }
-    var goal = game.matchWinPercent || 30;
+    var goal = (typeof game.matchWinPercent === 'number') ? game.matchWinPercent : 30;
+    var goalLabel = (window.campaignRun && window.campaignRun.map && window.campaignRun.map.objective === 'capture_flag')
+        ? 'hold the flag' : ('goal ' + goal + '%');
     var standings = hudStandings().slice().sort(function (a, b) {
         return (b.districts || 0) - (a.districts || 0);
     });
-    var lines = [formatClock(left) + ' left     goal ' + goal + '%'];
+    var lines = [formatClock(left) + ' left     ' + goalLabel];
     if (!standings.length) lines.push('You  0.0%');
     standings.forEach(function (row) {
         var who = (game.player && row.id === game.player.id) ? 'You' : (row.name || 'Painter');
         var pct = (typeof row.percent === 'number') ? row.percent : 0;
         lines.push(who + '  ' + pct.toFixed(1) + '%');
     });
+    if (game.flagHoldMs) {
+        lines[0] += '    flag ' + ((Math.min(game.flagHoldMs, game.flagHeldMs || 0)) / 1000).toFixed(1) + 's';
+    }
     game.hudBody.text = lines.join('\n');
     if (game.hudHint) game.hudHint.text = towerHint();
     layoutMatchChrome();
@@ -538,10 +554,17 @@ var PlayState = {
         game.matchWinPercent = window.matchInfo && window.matchInfo.winPercent;
         layoutMatchChrome();
 
-        game.gameServer = new gameServer();
+        game.campaignSettled = false;
+        game.flagMarker = null;
+        game.flagHeldMs = 0;
+        game.flagHoldMs = window.campaignRun && window.campaignRun.map && window.campaignRun.map.flag
+            ? window.campaignRun.map.flag.holdMs : 0;
+        if (window.campaignRun) game.gameServer = new gameServer(createCampaignTransport(window.campaignRun));
+        else game.gameServer = new gameServer();
     },
 
     update: function () {
+        if (window.campaignRun) placeFlagMarker();
         if (game.eventQueue) game.eventQueue.update();
         if (game.gameInputs) game.gameInputs.update();
         if (game.units) game.units.update();
@@ -572,6 +595,7 @@ var PlayState = {
 function bootPaint() {
     setGame(new Phaser.Game(window.innerWidth, window.innerHeight, Phaser.CANVAS, 'phaser_container'));
     game.state.add('Lobby', LobbyState);
+    game.state.add('Campaign', CampaignState);
     game.state.add('Play', PlayState);
     game.state.start('Lobby');
     window.addEventListener('resize', resizeGame);
@@ -581,4 +605,4 @@ function bootPaint() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootPaint);
 else bootPaint();
-export { showNotice, playCue, flashPlacement, focusOnSpawn, bootPaint };
+export { showNotice, playCue, flashPlacement, focusOnSpawn, showEndScreen, bootPaint };
