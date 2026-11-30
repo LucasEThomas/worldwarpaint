@@ -162,15 +162,13 @@ async function play(base) {
     assert(index.body.indexOf('between-matches-ad') !== -1, 'index missing ad slot');
     assert(index.body.indexOf('externalip') === -1, 'index still references externalip');
 
-    var utility = await fetchText(base + '/js/utility.js');
-    assert(utility.body.indexOf('wss:') !== -1, 'client does not derive wss URLs');
-    var lobbyJs = await fetchText(base + '/js/lobby.js');
-    assert(lobbyJs.body.indexOf("sameOriginWebSocket('/lobby')") !== -1, 'lobby client is not same-origin /lobby');
-    assert(lobbyJs.body.indexOf('8181') === -1, 'lobby client still has port 8181');
-    assert(lobbyJs.body.indexOf('externalip') === -1, 'lobby client still calls /externalip');
-    var gameJs = await fetchText(base + '/js/gameServer.js');
-    assert(gameJs.body.indexOf("sameOriginWebSocket('/game')") !== -1, 'game client is not same-origin /game');
-    assert(gameJs.body.indexOf('8081') === -1, 'game client still has port 8081');
+    var bundle = await fetchText(base + '/assets/game.js');
+    assert(bundle.body.indexOf('wss:') !== -1, 'client does not derive wss URLs');
+    assert(bundle.body.indexOf('/lobby') !== -1, 'bundle missing the lobby socket');
+    assert(bundle.body.indexOf('/game') !== -1, 'bundle missing the game socket');
+    assert(bundle.body.indexOf('8181') === -1, 'client still has port 8181');
+    assert(bundle.body.indexOf('8081') === -1, 'client still has port 8081');
+    assert(bundle.body.indexOf('externalip') === -1, 'client still calls /externalip');
 
     var ada = await connect(wsUrl(base, '/lobby'));
     var grace = await connect(wsUrl(base, '/lobby'));

@@ -2,7 +2,7 @@
 var crypto = require('crypto');
 var Player = require('./Player.js');
 var PaintColors = require('../shared/colors.js');
-var rules = require('../game_server/rules.js');
+var rules = require('../shared/sim/rules.js').rules;
 
 class Room {
     constructor(options) {

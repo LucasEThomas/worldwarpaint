@@ -13,6 +13,8 @@ function createApp() {
     });
 
     app.use('/shared', express.static(path.join(__dirname, '..', 'shared')));
+    // Vite's production build. In dev, Vite serves the client and proxies here.
+    app.use(express.static(path.join(__dirname, 'dist')));
     app.use(express.static(path.join(__dirname, 'public')));
     return app;
 }
