@@ -22,7 +22,9 @@ That installs the app and the game code (npm workspaces).
 npm start
 ```
 
-`make` does the same thing. One process listens on `PORT` (default **8080**) and serves everything on that origin:
+That serves the built client. Build it first with `npm run build` (the test script and the Docker image do this). For day-to-day work, `npm run dev` starts the same Node server and a Vite dev server on port **5173**. Vite reloads the page when the client changes and proxies `/lobby`, `/game`, and `/healthz` to the Node server, so sockets stay on one origin.
+
+`make` does the same thing as `npm start`. One process listens on `PORT` (default **8080**) and serves everything on that origin:
 
 - `http://localhost:8080` — the client
 - `ws://localhost:8080/lobby` — the lobby

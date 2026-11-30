@@ -1,5 +1,5 @@
 "use strict";
-var Game = require('./Game.js');
+var Game = require('../shared/sim/Game.js').Game;
 
 // Census votes are the largest legitimate game payload and stay well under 1 MiB.
 var MAX_PAYLOAD = 1024 * 1024;

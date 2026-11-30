@@ -1,9 +1,9 @@
 "use strict";
 const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
-const CensusData = require('../game_server/CensusData.js');
-const { evaluateMatch } = require('../game_server/matchRules.js');
-require('../game_server/Utility.js');
+const CensusData = require('../shared/sim/CensusData.js').CensusData;
+const { evaluateMatch } = require('../shared/sim/matchRules.js');
+require('../shared/sim/Utility.js');
 
 describe('territory scores', function () {
     it('does not corrupt totals when the previous color is empty or the new color is unknown', function () {

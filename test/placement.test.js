@@ -1,8 +1,8 @@
 "use strict";
 const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
-const Game = require('../game_server/Game.js');
-const rules = require('../game_server/rules.js');
+const Game = require('../shared/sim/Game.js').Game;
+const rules = require('../shared/sim/rules.js').rules;
 
 function fakeSocket() {
     return {

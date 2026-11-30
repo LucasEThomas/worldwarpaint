@@ -8,9 +8,9 @@ This is a plan, not a build. `ideas.txt` is still the raw wishlist. Nothing in t
 
 The client is one Phaser 2.4.8 game (plus phaser-plugin-isometric). The lobby and the match are Phaser states. A Node process on one port serves the page, `/lobby`, `/game` (250ms tick), and `/healthz`. Fly runs one Machine. The match lives in memory. A restart drops it.
 
-The economy and the win check are server-authoritative. `game_server/rules.js` holds starting money, tower costs, the 30% line, and the 10-minute clock. `game_server/matchRules.js` (`evaluateMatch`) ends the match on domination or on the clock. `game_server/Game.js` refuses a tower that is off your paint or that you cannot afford. The client draws paint; it does not get to invent money.
+The economy and the win check are server-authoritative. `shared/sim/rules.js` holds starting money, tower costs, the 30% line, and the 10-minute clock, read from `shared/sim/content.js`. `shared/sim/matchRules.js` (`evaluateMatch`) ends the match on domination or on the clock. `shared/sim/Game.js` refuses a tower that is off your paint or that you cannot afford. The client draws paint; it does not get to invent money. Multiplayer runs that sim on the server. The same files are in the browser bundle.
 
-A one-player lobby match already gets an opponent. `game_server/Bot.js` (`PracticeBot`) is a server-side painter with no socket. It wakes inside that match, spends the same money, and places sprinklers only on paint it owns. Two or more humans do not get a bot. That tick is the slot a later campaign enemy can grow from. It is not a campaign yet.
+A one-player lobby match already gets an opponent. `shared/sim/Bot.js` (`PracticeBot`) is a painter with no socket. It wakes inside that match, spends the same money, and places sprinklers only on paint it owns. Two or more humans do not get a bot. That tick is the slot a later campaign enemy can grow from. It is not a campaign yet.
 
 The browser already remembers one piece of local state: the how-to dismissal in `localStorage`. There is no account system and no save of match progress.
 
@@ -66,13 +66,15 @@ P1 can ship with two objective types and three maps even if the tower list is st
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Map, objective, tower, mob, ability records | `shared/campaign/` | Plain data. Client now, server later for co-op. No Phaser, no `ws`. |
-| Local match driver | client module the Play state can run without `/game` | Calls the same rules. Emits the events Play already understands. |
+| Map, objective, tower, mob records | `shared/sim/content.js` | Plain data. Towers and the live match read it now. |
+| Simulation | `shared/sim/` | The same Game, census, bank, towers, and practice painter run in Node and in the browser bundle. |
+| Client | Vite (`npm run dev`, `npm run build`) | ES modules. Phaser 2 stays a vendored global. Production files land in `app_server/dist`. |
+| Local match driver | client module the Play state can run without `/game` | Calls the shared sim. Emits the events Play already understands. |
 | Rival and, later, mobs | ticks beside the driver | Same idea as `PracticeBot`: act through the rules, do not invent paint for free. |
 | Ladder, pigment, tree UI | new Phaser state next to Lobby and Play | Lobby gets a campaign button. **START GAME** stays the multiplayer door. |
 | Save | `localStorage` key, versioned | Pigment, clears, unlocks, skills. |
 
-P1 should extract only what the local run needs (objective check, money, placement, rival tick). Leave the WebGL paint path and the multiplayer server where they are.
+P1 runs this shared sim in the browser for a campaign match. Leave the WebGL paint path and the multiplayer socket where they are.
 
 ## Phases
 

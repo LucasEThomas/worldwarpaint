@@ -1,8 +1,8 @@
 "use strict";
 const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
-const Bank = require('../game_server/Bank.js');
-const rules = require('../game_server/rules.js');
+const Bank = require('../shared/sim/Bank.js').Bank;
+const rules = require('../shared/sim/rules.js').rules;
 
 function fakePlayer(id, clrName) {
     return {
