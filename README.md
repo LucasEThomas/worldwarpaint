@@ -87,9 +87,9 @@ Paste the token at the prompt, or pass it on stdin so it stays out of shell hist
 gh secret set FLY_API_TOKEN < token.txt
 ```
 
-3. On GitHub, open **Actions**, choose **Fly bootstrap**, and run the workflow. It runs the tests, then `fly apps create worldwarpaint --org personal` and `fly deploy --remote-only --ha=false`.
+3. Push to `master`, or run **Actions → Fly bootstrap**. Either path runs `fly apps create worldwarpaint --org personal` and then `fly deploy --remote-only --ha=false`.
 
-If create says the app already exists, bootstrap deploys it. If the name has already been taken or is not available, bootstrap runs `flyctl status --app worldwarpaint` and deploys only when that succeeds. A name owned by someone else fails the workflow. Pick another name with `FLY_APP_NAME` and set the same name as `app` in `fly.toml`, then run bootstrap again.
+If create says the app already exists, the deploy continues. If the name has already been taken or is not available, the job runs `flyctl status --app worldwarpaint` and deploys only when that succeeds. A name owned by someone else fails the job. Pick another name with `FLY_APP_NAME` and set the same name as `app` in `fly.toml`.
 
 You can do that create-and-deploy by hand instead of the workflow:
 
@@ -104,7 +104,7 @@ fly deploy --ha=false
 
 The test workflow runs `npm test` on Node 22 and Node 24, builds the image once, and plays two headless clients against it. On a push to `master`, after those pass, it deploys.
 
-That deploy exits successfully and does nothing when `FLY_API_TOKEN` is unset, and also when the Fly app does not exist yet. Set the secret and run **Fly bootstrap** once; later pushes to `master` deploy on their own.
+That deploy does nothing when `FLY_API_TOKEN` is unset. When the secret is set, it creates `worldwarpaint` in the `personal` org if this token does not already have that app, then deploys one Machine.
 
 If a Machine was ever scaled up, put it back to one before the next match:
 
